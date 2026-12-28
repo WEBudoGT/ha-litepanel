@@ -654,28 +654,67 @@ function draw() {
   if (!cards().length) el(canvas, 'div', 'Drop an entity here or choose a card', 'empty')
   size()
 }
-function refresh() {
+function syncHistory() {
   $('title').textContent = d.name + (dirty ? ' *' : '')
   $('undo').disabled = !historyBack.length
   $('redo').disabled = !historyNext.length
+}
+function renameTab(tab, current) {
+  const input = document.createElement('input')
+  input.setAttribute('aria-label', 'Page name')
+  input.maxLength = 100
+  input.value = current.name
+  input.onkeydown = (e) => {
+    if (e.isComposing) return
+    if (e.key === 'Escape') input.value = current.name
+    if (e.key === 'Enter' || e.key === 'Escape') {
+      e.preventDefault()
+      input.blur()
+      tab.focus()
+    }
+  }
+  input.onblur = () => {
+    const name = input.value.trim()
+    if (!name) notify('A page needs a name. Kept the previous name.')
+    else if (name !== current.name) {
+      checkpoint()
+      current.name = name
+      tab.textContent = name
+      syncHistory()
+      if (mode === 'card' && cards()[selected]?.type === 'navigation') inspect()
+    }
+    // Keep the other tabs in place so a click that finished editing still lands.
+    input.replaceWith(tab)
+  }
+  tab.replaceWith(input)
+  input.select()
+}
+function refresh() {
+  syncHistory()
   $('pages').replaceChildren()
-  d.pages.forEach((p, i) =>
-    btn(
+  d.pages.forEach((p, i) => {
+    const tab = btn(
       $('pages'),
       p.name,
       () => {
+        if (i === page) return renameTab(tab, p)
         selected = -1
         page = i
         refresh()
       },
       i === page ? 'selected' : ''
     )
-  )
+    if (i === page) {
+      tab.title = 'Rename page'
+      tab.setAttribute('aria-current', 'page')
+    }
+  })
   draw()
   inspect()
 }
 $('addPage').onclick = () => {
-  const name = prompt('Page name', 'Page ' + (d.pages.length + 1))
+  const name = prompt('Page name', 'Page ' + (d.pages.length + 1))?.trim()
+  if (name && name.length > 100) return notify('Use up to 100 characters for the page name.')
   if (name)
     change(() => {
       page = d.pages.push({ name, cards: [] }) - 1
@@ -684,7 +723,26 @@ $('addPage').onclick = () => {
 }
 $('editPage').onclick = () => {
   const p = modal('Page settings')
-  field(p, 'Name', d.pages[page].name, (v) => change(() => (d.pages[page].name = v)))
+  const name = field(
+    p,
+    'Page name',
+    d.pages[page].name,
+    (v) => {
+      name.value = v.trim() || d.pages[page].name
+      if (name.value !== d.pages[page].name) change(() => (d.pages[page].name = name.value))
+    },
+    'text',
+    { maxLength: 100 }
+  )
+  name.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault()
+      name.blur()
+      close()
+    }
+  }
+  btn(p, 'Done', close, 'block primary')
+  name.select()
   if (d.pages.length > 1)
     btn(
       p,
@@ -752,9 +810,7 @@ function inspect() {
           checkpoint()
           edit()
           draw()
-          $('title').textContent = d.name + ' *'
-          $('undo').disabled = false
-          $('redo').disabled = true
+          syncHistory()
           if (['cols', 'rows', 'w', 'h'].includes(key)) inspect()
         } else change(edit)
       },
@@ -950,7 +1006,7 @@ function inspect() {
         p,
         media
           ? 'Use 2 × 2 for track details.'
-          : 'Use two columns and grant Brightness for the dimmer.'
+          : 'Grant Brightness to show a vertical dimmer on compact lights or a horizontal one on wide lights.'
       )
     }
     if (many.includes(c.type)) {

@@ -1,7 +1,7 @@
 # WebSocket protocol v1
 
 Load `GET /d/<slug>` over HTTP or HTTPS, then open the same origin at
-`/d/<slug>/ws?v=0.4.0` using ws or wss. The optional v field identifies
+`/d/<slug>/ws?v=0.5.0` using ws or wss. The optional v field identifies
 the client in Diagnostics. Supply the browser Origin. Both requests check
 the enabled dashboard, IP/CIDR and optional device cookie. No token or
 credential belongs in the URL. Messages are UTF-8 JSON objects.

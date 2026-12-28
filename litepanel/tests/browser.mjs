@@ -6,15 +6,19 @@ const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const browser = await chromium.launch(existsSync(chrome) ? { executablePath: chrome } : {})
 const f = await fixture()
 const livingRoom = f.app.store.rows.get('living-room')
-const twoPages = structuredClone(livingRoom.doc)
-twoPages.pages[1].cards.push(
+const dashboard = structuredClone(livingRoom.doc)
+dashboard.pages[1].cards.push(
   { type: 'light', x: 1, y: 1, w: 1, h: 1, entity: 'light.pendant', name: 'Pendant' },
   { type: 'media_player', x: 1, y: 2, w: 1, h: 1, entity: 'media_player.estudio' },
   { type: 'light', x: 2, y: 0, w: 2, h: 1, entity: 'light.pendant', name: 'Estudio' },
   { type: 'light', x: 1, y: 0, w: 1, h: 1, entity: 'light.read_only', name: 'Corredor' }
 )
-twoPages.entities['light.read_only'] = { actions: [] }
-f.app.store.save(twoPages, livingRoom.doc.id, livingRoom.rev)
+dashboard.entities['light.read_only'] = { actions: [] }
+dashboard.pages.push({
+  name: 'More',
+  cards: [{ type: 'navigation', page: 1, x: 1, y: 1, w: 2, h: 1, name: 'Back to music' }]
+})
+f.app.store.save(dashboard, livingRoom.doc.id, livingRoom.rev)
 try {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
@@ -59,6 +63,8 @@ try {
   await editor.locator('#results .entry').first().waitFor()
   await view.goto(f.viewer + '/d/living-room')
   await view.locator('#connection.online').waitFor()
+  const strip = view.locator('.lp-page-strip')
+  assert.equal(await strip.isVisible(), false)
   await view.screenshot({ path: 'test-results/view.png' })
   await editor.screenshot({ path: 'test-results/editor.png' })
   const climate = view.locator('.lp-card').filter({ hasText: 'Hall thermostat' })
@@ -172,13 +178,51 @@ try {
   await view.locator('#bar').waitFor({ state: 'hidden' })
   assert.equal(await view.locator('#show-header').count(), 0)
   assert.equal((await view.locator('#panel').boundingBox()).height, 800)
+  assert.deepEqual(await strip.boundingBox(), { x: 0, y: 0, width: 1280, height: 4 })
+  const segments = strip.locator('span')
+  assert.equal(await segments.count(), 3)
+  const widths = await segments.evaluateAll((items) =>
+    items.map((el) => el.getBoundingClientRect().width)
+  )
+  assert.ok(Math.max(...widths) - Math.min(...widths) < 1)
+  assert.equal(await segments.nth(0).getAttribute('class'), 'current')
   await swipe(360, 90, -210, 0)
   const player = view.locator('.lp-large')
   const small = view.locator('.lp-player:not(.lp-large)')
   await player.getByText('Luz de tarde').waitFor()
   assert.equal(await player.locator('.lp-times').innerText(), '1:16\n3:43')
-  assert.equal(await view.locator('.lp-compact input').count(), 0)
+  assert.equal(await strip.getAttribute('aria-label'), 'Page 2 of 3, Music')
+  assert.equal(await segments.nth(1).getAttribute('class'), 'current')
+  assert.equal(await strip.locator('.current').count(), 1)
+  assert.equal(await view.locator('.lp-compact input').count(), 1)
   assert.equal(await view.locator('.lp-compact .lp-power').count(), 1)
+  const compact = view.locator('.lp-compact').filter({ hasText: 'Pendant' })
+  const vertical = compact.getByRole('slider')
+  assert.equal(await vertical.getAttribute('aria-orientation'), 'vertical')
+  const side = await vertical.boundingBox()
+  assert.equal(side.width, 48)
+  assert.ok(side.height > 100)
+  const control = await compact.getByRole('button').boundingBox()
+  assert.ok(control.x + control.width <= side.x)
+  const beforeDrag = f.m.calls.length
+  async function dragVertical(dy) {
+    const thumb = await compact.locator('.lp-thumb').boundingBox()
+    await swipe(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2, 0, dy)
+    await compact.locator('input:enabled').waitFor()
+    assert.equal(await strip.isVisible(), true)
+    assert.equal(await view.locator('#bar').isVisible(), false)
+    assert.equal(await vertical.inputValue(), await view.locator('.lp-wide input').inputValue())
+    return Number(await vertical.inputValue())
+  }
+  const dim = await dragVertical(52)
+  assert.ok(dim < 100, 'Brightness after downward drag: ' + dim)
+  assert.ok((await dragVertical(-52)) > dim)
+  assert.equal(f.m.calls.length, beforeDrag + 2)
+  assert.equal(f.m.calls.at(-1).target.entity_id, 'light.pendant')
+  await swipe(900, 100, -220, 0)
+  assert.equal(await segments.nth(2).getAttribute('class'), 'current')
+  await view.getByRole('button', { name: 'Back to music' }).tap()
+  assert.equal(await segments.nth(1).getAttribute('class'), 'current')
   await player.getByRole('button', { name: 'Play for Estudio' }).tap()
   await player.getByText('playing', { exact: true }).waitFor()
   await view.screenshot({ path: 'test-results/players.png' })
@@ -213,6 +257,7 @@ try {
   await range.waitFor()
   await swipe(140, 90, 0, 150)
   await view.locator('#bar').waitFor()
+  assert.equal(await strip.isVisible(), false)
   assert.equal((await view.locator('#panel').boundingBox()).height, 742)
   await view.getByRole('button', { name: 'Hide header' }).click()
   await view.mouse.move(150, 90)
@@ -254,6 +299,24 @@ try {
   await editor.click('#manage')
   await editor.getByText('＋ Create dashboard').click()
   await editor.getByRole('button', { name: 'Create dashboard', exact: true }).click()
+  const activePage = editor.locator('#pages .selected')
+  const pageName = editor.getByLabel('Page name', { exact: true })
+  await activePage.click()
+  await pageName.fill('  Sala  ')
+  await pageName.press('Enter')
+  assert.equal(await activePage.textContent(), 'Sala')
+  await editor.click('#undo')
+  assert.equal(await activePage.textContent(), 'Home')
+  await editor.click('#redo')
+  await activePage.click()
+  await pageName.fill('Discard')
+  await pageName.press('Escape')
+  assert.equal(await activePage.textContent(), 'Sala')
+  await editor.click('#editPage')
+  await pageName.fill('Salon')
+  await pageName.press('Enter')
+  await editor.locator('#dialog').waitFor({ state: 'hidden' })
+  assert.equal(await activePage.textContent(), 'Salon')
   await editor.locator('#search').fill('light.pendant')
   await editor
     .locator('#results .entry')
@@ -278,6 +341,7 @@ try {
   await editor.getByText('Save dashboard', { exact: true }).click()
   await editor.getByText('Dashboard saved').waitFor()
   assert.equal(f.app.store.rows.get('my-home').doc.theme, 'sage')
+  assert.equal(f.app.store.rows.get('my-home').doc.pages[0].name, 'Salon')
   assert.equal(f.app.store.rows.get('my-home').doc.pages[0].cards[0].type, 'light')
   assert.equal(f.app.store.rows.get('my-home').doc.pages[0].cards[1].type, 'media_player')
   assert.deepEqual(f.app.store.rows.get('my-home').doc.entities['media_player.estudio'].actions, [

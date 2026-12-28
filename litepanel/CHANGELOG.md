@@ -1,3 +1,9 @@
+# 0.5.0
+
+- Rename the active page directly from its tab in the editor.
+- Keep a thin page indicator across the top when the header is hidden.
+- Adjust brightness on 1×1 light cards with a vertical slider.
+
 # 0.4.0
 
 - Choose a compact 1×1 light or a wide 2×1 light with a permanent dimmer.

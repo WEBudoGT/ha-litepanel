@@ -263,6 +263,7 @@
         name = c.name || id.split('.')[1].replace(/_/g, ' '),
         light = id.indexOf('light.') === 0,
         wide = light && c.w >= 2,
+        vertical = light && c.w === 1 && has('brightness'),
         head = node('div', box, 'lp-head'),
         toggle,
         powerAction
@@ -325,11 +326,15 @@
         range.value = light && current.state !== 'on' ? range.min : current[rangeKey] || range.min
         showLevel()
       }
-      if ((wide && has('brightness')) || has('percentage')) {
+      if (vertical || (wide && has('brightness')) || has('percentage')) {
         rangeKey = light ? 'brightness' : 'percentage'
         range = node('input', row)
         if (light) {
           row.className += ' lp-rail'
+          if (vertical) {
+            range.setAttribute('orient', 'vertical')
+            range.setAttribute('aria-orientation', 'vertical')
+          }
           var track = node('div', row, 'lp-track')
           node('div', track, 'lp-fill')
           node('div', track, 'lp-thumb')
@@ -380,6 +385,7 @@
         box.className =
           'lp-card' +
           (light ? (wide ? ' lp-light lp-wide' : ' lp-light lp-compact') : '') +
+          (vertical && s.dimmable ? ' lp-side-dimmer' : '') +
           (on ? ' is-on' : '') +
           (unavailable ? ' unavailable' : '')
         box.setAttribute('aria-busy', String(busy))
@@ -388,7 +394,7 @@
         var label = v + (unavailable ? '' : c.unit !== undefined ? c.unit : s.unit || '')
         if (light) {
           label =
-            wide && on && s.brightness != null && s.dimmable
+            (wide || vertical) && on && s.brightness != null && s.dimmable
               ? brightnessPercent(s.brightness) + '%'
               : ''
           var src = icons + (on && iconName === 'light' ? 'light-on' : iconName) + '.svg'
@@ -530,6 +536,7 @@
     status = document.getElementById('connection'),
     bar = document.getElementById('bar'),
     tabs = document.getElementById('tabs'),
+    strip = node('div', document.body, 'lp-page-strip'),
     currentPage = 0,
     gesture,
     socket,
@@ -540,6 +547,15 @@
     retry = 500,
     online = false,
     stopped = false
+  strip.setAttribute('role', 'img')
+  each(d.pages, function () {
+    node('span', strip)
+  })
+  function revealTab(el) {
+    if (el.offsetLeft < tabs.scrollLeft) tabs.scrollLeft = el.offsetLeft
+    else if (el.offsetLeft + el.offsetWidth > tabs.scrollLeft + tabs.clientWidth)
+      tabs.scrollLeft = el.offsetLeft + el.offsetWidth - tabs.clientWidth
+  }
   function fit() {
     if (!d.grid.responsive) {
       var scale = Math.min(
@@ -563,13 +579,16 @@
     fit()
     for (var id in states) display.update(id, states[id])
     for (var key in requests) display.mark(requests[key].id, true)
+    strip.setAttribute(
+      'aria-label',
+      'Page ' + (n + 1) + ' of ' + d.pages.length + ', ' + d.pages[n].name
+    )
     each(tabs.children, function (el, i) {
       el.className = i === n ? 'current' : ''
+      strip.children[i].className = el.className
       if (i === n) {
         el.setAttribute('aria-current', 'page')
-        if (el.offsetLeft < tabs.scrollLeft) tabs.scrollLeft = el.offsetLeft
-        else if (el.offsetLeft + el.offsetWidth > tabs.scrollLeft + tabs.clientWidth)
-          tabs.scrollLeft = el.offsetLeft + el.offsetWidth - tabs.clientWidth
+        if (!bar.hidden) revealTab(el)
       } else el.removeAttribute('aria-current')
       el.onclick = function () {
         page(i)
@@ -579,6 +598,7 @@
   function setHeader(hidden) {
     bar.hidden = hidden
     document.body.classList.toggle('header-hidden', hidden)
+    if (!hidden) revealTab(tabs.children[currentPage])
     fit()
   }
   document.getElementById('hide-header').onclick = function () {
@@ -760,7 +780,7 @@
       (location.protocol === 'https:' ? 'wss://' : 'ws://') +
         location.host +
         location.pathname +
-        '/ws?v=0.4.0'
+        '/ws?v=0.5.0'
     )
     socket.onmessage = receive
     socket.onclose = function (e) {

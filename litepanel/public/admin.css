@@ -297,6 +297,19 @@ summary {
 }
 #pages .selected {
   background: #eeeaff;
+  color: var(--purple);
+}
+#pages .selected:after {
+  content: '✎';
+  font-size: 15px;
+  margin-left: 6px;
+}
+#pages input {
+  flex: 0 0 155px;
+  font-size: 13px;
+  padding: 6px 9px;
+  border-color: var(--purple);
+  outline-offset: -2px;
 }
 .studio h2 {
   font-size: 19px;

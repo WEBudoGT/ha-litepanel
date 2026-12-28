@@ -86,6 +86,30 @@ body.viewer {
 .header-hidden #panel {
   height: 100vh;
 }
+.lp-page-strip {
+  display: none;
+  position: fixed;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: #111822;
+  pointer-events: none;
+}
+.header-hidden .lp-page-strip {
+  display: flex;
+}
+.lp-page-strip span {
+  flex: 1 1 0;
+  background: #485665;
+}
+.lp-page-strip span + span {
+  margin-left: 3px;
+}
+.lp-page-strip .current {
+  background: #5be0c9;
+}
 .lp {
   position: relative;
   overflow: hidden;
@@ -578,6 +602,41 @@ body.viewer {
   padding: 0 15px;
   color: var(--inactive);
 }
+/* Keep native dragging on the vertical axis. Legacy Firefox uses the
+   input's orient attribute. Modern browsers use writing-mode. */
+.lp .lp-side-dimmer {
+  position: relative;
+  padding: 0.4em 60px 0.4em 0.4em;
+}
+.lp .lp-side-dimmer .lp-head {
+  min-height: 5.8em;
+  min-width: 3em;
+  justify-content: center;
+}
+.lp .lp-side-dimmer .lp-power,
+.lp .lp-side-dimmer .lp-head > .lp-icon {
+  width: 2.6em;
+  height: 2.6em;
+}
+.lp .lp-side-dimmer .lp-name {
+  margin-top: 0.35em;
+}
+.lp .lp-side-dimmer .lp-level {
+  margin: 0.15em 0 0;
+  font-size: 0.85em;
+}
+.lp .lp-side-dimmer .lp-rail {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  min-width: 0;
+  width: 48px;
+  height: 5.8em;
+  min-height: 68px;
+  padding: 15px 0;
+  margin: 0;
+  transform: translateY(-50%);
+}
 .lp .lp-rail input[type='range'] {
   position: absolute;
   top: 0;
@@ -588,6 +647,18 @@ body.viewer {
   z-index: 1;
   padding: 0;
   border: 0;
+}
+.lp .lp-side-dimmer input[type='range'] {
+  min-width: 0;
+  writing-mode: vertical-lr;
+  direction: rtl;
+}
+.lp .lp-side-dimmer input::-webkit-slider-runnable-track {
+  width: 14px;
+  height: 100%;
+}
+.lp .lp-side-dimmer .lp-rail input::-webkit-slider-thumb {
+  margin: 0 0 0 -8px;
 }
 .lp .lp-rail input::-moz-range-thumb {
   width: 30px;
@@ -635,6 +706,30 @@ body.viewer {
   border-radius: 50%;
   background: var(--active);
   box-shadow: 0 0 0 3px var(--card);
+}
+.lp .lp-side-dimmer .lp-track {
+  margin: auto;
+  width: 14px;
+  height: 100%;
+}
+.lp-side-dimmer .lp-track:before {
+  left: 0;
+  right: 0;
+  top: -15px;
+  bottom: -15px;
+}
+.lp-side-dimmer .lp-fill {
+  left: 0;
+  top: auto;
+  bottom: -15px;
+  width: 100%;
+  height: calc(15px + var(--fill, 0%));
+}
+.lp-side-dimmer .lp-thumb {
+  top: auto;
+  bottom: var(--fill, 0%);
+  margin-bottom: -15px;
+  left: 50%;
 }
 .lp .lp-rail input:focus + .lp-track .lp-thumb {
   box-shadow:

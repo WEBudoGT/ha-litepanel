@@ -7,6 +7,10 @@ and one WebSocket. Home Assistant credentials stay on the server.
 
 ![Living room dashboard with climate, lights, media controls and fan](docs/viewer.png)
 
+Tap the up arrow to hide the header. A thin strip highlights your current
+page. Swipe left or right to change pages and down to restore the header.
+[See the hidden header and compact dimmer](docs/compact.png).
+
 ## Try it without Home Assistant
 
 Use Node 24 and npm from the repository root.

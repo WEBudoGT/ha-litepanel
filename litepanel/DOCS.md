@@ -36,12 +36,14 @@ The editor and preview work while the direct viewer is disabled.
    selectable. Horizontal and vertical groups contain member entity tiles.
    Lists show compact values. Use separate temperature and humidity tiles
    for paired room sensors. Weather shows current conditions.
-5. Add pages using **＋ Page**. **Edit page** changes the title or removes a
-   page. Navigation buttons jump to a chosen page. Check destinations after
-   deleting pages. On the viewer, use the tabs or swipe left for the next
-   page and right for the previous page. Tap the up arrow in the upper
-   right to hide the header. Swipe down on the dashboard to restore it.
-   With a mouse, drag down on the dashboard.
+5. Add pages using **＋ Page**. Select a page, then tap its highlighted
+   tab to rename it. Press Enter or tap outside to apply the name. Press
+   Escape to cancel. **Edit page** also lets you rename or delete a page.
+   Navigation buttons jump to a chosen page. Check destinations after
+   deleting pages. On the viewer, swipe left for the next page or right
+   for the previous one. Tap the up arrow to hide the header. A thin
+   line across the top shows one segment per page and highlights the
+   current page. Swipe or drag down outside a slider to restore the header.
 6. Try **Style** for live previews of ha-dark, daylight, glass, hearth,
    ink, sage, soft, bauhaus and terminal. Selecting a base replaces overrides.
    Name a custom style and adjust six colors, type size, radius, spacing or
@@ -64,15 +66,15 @@ has a power icon and a name. Tap the bulb to switch power. A filled bulb
 with rays indicates an active light. The outline indicates an inactive
 light. Read-only icons display state. The fan and switch icons also control power.
 
-Choose **Wide · 2 × 1** and grant **Brightness** for an always-visible
-slider on a dimmable light. Drag to preview the percentage and release
-to send one request. The card then shows the level reported by Home
-Assistant. A drag on the slider stays on the current page.
+Grant **Brightness** to show a slider on a dimmable light. On a **1 × 1**
+card, slide up to brighten and down to dim. On a **2 × 1** card, slide
+right to brighten and left to dim. Drag to preview the percentage and
+release to send one request. The card then shows the level reported by
+Home Assistant. Dragging the slider leaves the page and header unchanged.
 
 Saved layouts keep their dimensions. Light and Brightness cards use the
-compact layout at one column and the wide layout at two or more. Widen
-an existing one-column light to restore access to its slider. The size
-does not change any grants.
+compact layout at one column and the wide layout at two or more.
+Changing the size preserves all grants.
 
 ## Media players
 
