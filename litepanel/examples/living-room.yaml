@@ -1,0 +1,127 @@
+version: 1
+id: living-room
+name: Living room
+enabled: true
+theme: ha-dark
+style: {}
+lite: true
+access:
+  allowed_ips:
+    - 127.0.0.1
+    - ::1
+  allowed_networks: []
+  devices: {}
+  require_device: false
+entities:
+  sensor.temperature:
+    actions: []
+    limits: {}
+    sensitive: false
+  sensor.humidity:
+    actions: []
+    limits: {}
+    sensitive: false
+  light.pendant:
+    actions:
+      - turn_on
+      - turn_off
+      - brightness
+    limits: {}
+    sensitive: false
+  climate.hall:
+    actions:
+      - set_temperature
+    limits: {}
+    sensitive: false
+  fan.ceiling:
+    actions:
+      - turn_on
+      - turn_off
+      - percentage
+    limits: {}
+    sensitive: false
+  switch.coffee:
+    actions:
+      - turn_on
+      - turn_off
+    limits: {}
+    sensitive: false
+  binary_sensor.window:
+    actions: []
+    limits: {}
+    sensitive: false
+  weather.home:
+    actions: []
+    limits: {}
+    sensitive: false
+grid:
+  cols: 6
+  rows: 4
+  width: 1280
+  height: 800
+  responsive: true
+pages:
+  - name: Overview
+    cards:
+      - type: clock
+        x: 0
+        y: 0
+        w: 2
+        h: 1
+        name: Local time
+      - type: temperature
+        x: 2
+        y: 0
+        w: 2
+        h: 1
+        entity: sensor.temperature
+        name: Temperature
+      - type: humidity
+        x: 4
+        y: 0
+        w: 2
+        h: 1
+        entity: sensor.humidity
+        name: Humidity
+      - type: light
+        x: 0
+        y: 1
+        w: 2
+        h: 2
+        entity: light.pendant
+        name: Pendant
+      - type: climate
+        x: 2
+        y: 1
+        w: 2
+        h: 2
+        entity: climate.hall
+        name: Hall thermostat
+      - type: fan
+        x: 4
+        y: 1
+        w: 2
+        h: 2
+        entity: fan.ceiling
+        name: Ceiling fan
+      - type: switch
+        x: 0
+        y: 3
+        w: 2
+        h: 1
+        entity: switch.coffee
+        name: Coffee machine
+      - type: binary_sensor
+        x: 2
+        y: 3
+        w: 2
+        h: 1
+        entity: binary_sensor.window
+        name: Window
+      - type: weather
+        x: 4
+        y: 3
+        w: 2
+        h: 1
+        entity: weather.home
+        name: Outdoors

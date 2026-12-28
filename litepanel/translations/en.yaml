@@ -1,0 +1,12 @@
+configuration:
+  viewer_enabled:
+    name: Enable viewer
+    description: Also assign a host port in Network and configure each dashboard allowlist.
+  trusted_proxies:
+    name: Trusted viewer proxies
+    description: IP addresses or networks allowed to forward client addresses. Leave empty for direct access.
+  viewer_origin:
+    name: Viewer origin
+    description: External scheme, host and port without a path, for example http://homeassistant.local:8090
+network:
+  8080/tcp: Dashboard viewer (suggested host port 8090)

@@ -1,0 +1,35 @@
+{
+  "name": "ha-litepanel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc && node scripts/assets.mjs",
+    "start": "node dist/main.js",
+    "demo": "npm run build && node scripts/demo.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "browser": "npm run build && node tests/browser.mjs",
+    "bench": "npm run build && node tests/bench.mjs"
+  },
+  "dependencies": {
+    "ipaddr.js": "^2.5.0",
+    "qrcode": "^1.5.4",
+    "ws": "^8.23.4",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@mdi/js": "^7.4.47",
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/node": "^24.19.5",
+    "@types/qrcode": "^1.5.6",
+    "@types/ws": "^8.18.2",
+    "acorn": "^8.19.2",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3"
+  }
+}

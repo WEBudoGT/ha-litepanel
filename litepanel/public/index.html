@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>HA-LitePanel · Studio</title>
+    <link rel="icon" href="brand.svg" />
+    <link rel="stylesheet" href="view.css" />
+    <link rel="stylesheet" href="admin.css" />
+  </head>
+  <body class="studio">
+    <header class="top">
+      <div class="brand"><img src="brand.svg" alt="" />LitePanel</div>
+      <button id="manage">Dashboards</button>
+      <span id="health">Connecting</span>
+      <div class="right tools">
+        <button id="diagnostics">Diagnostics</button><button id="yaml">YAML</button
+        ><button id="share">Share</button><button id="preview">Preview</button
+        ><button id="save" class="primary">Review &amp; save</button>
+      </div>
+    </header>
+    <div class="workspace">
+      <aside id="library">
+        <div class="tabs">
+          <button id="entities">Entities</button><button id="cards">Cards</button>
+        </div>
+        <input
+          id="search"
+          type="search"
+          placeholder="Search by name or ID"
+          aria-label="Search library"
+        />
+        <details id="filters">
+          <summary>Filter entities</summary>
+          <div id="filterFields"></div>
+        </details>
+        <div id="results"></div>
+      </aside>
+      <main id="work">
+        <div id="toolbar">
+          <strong id="title"></strong>
+          <div class="right tools">
+            <button id="undo" title="Undo">↶</button><button id="redo" title="Redo">↷</button>
+            <button id="less" title="Zoom out">−</button><button id="zoom">Fit</button
+            ><button id="more" title="Zoom in">+</button>
+          </div>
+        </div>
+        <div id="viewport">
+          <div id="holder"><div id="canvas"></div></div>
+        </div>
+        <footer>
+          <div id="pages"></div>
+          <button id="addPage">＋ Page</button><button id="editPage">Edit page</button
+          ><span id="size" class="right"></span>
+        </footer>
+      </main>
+      <aside id="inspector">
+        <div id="inspectorTabs" class="tabs">
+          <button id="card">Card</button><button id="layout">Layout</button
+          ><button id="theme">Style</button><button id="access">Access</button>
+        </div>
+        <div id="fields"></div>
+      </aside>
+    </div>
+    <dialog id="dialog">
+      <header>
+        <h2></h2>
+        <button id="close" aria-label="Close">×</button>
+      </header>
+      <div id="content"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+    <script src="view.js"></script>
+    <script src="admin.js"></script>
+  </body>
+</html>

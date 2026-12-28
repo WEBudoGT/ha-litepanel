@@ -1,0 +1,24 @@
+name: HA-LitePanel
+version: "0.1.0"
+slug: ha_litepanel
+description: Local dashboards for low-power wall tablets with a visual editor
+arch: [amd64, aarch64]
+startup: application
+boot: auto
+homeassistant_api: true
+ingress: true
+ingress_port: 8099
+panel_admin: true
+panel_icon: mdi:view-dashboard-outline
+panel_title: LitePanel
+ports:
+  8080/tcp: null
+options:
+  viewer_enabled: false
+  trusted_proxies: []
+  viewer_origin: ""
+schema:
+  viewer_enabled: bool
+  trusted_proxies:
+    - str
+  viewer_origin: str?

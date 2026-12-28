@@ -1,0 +1,80 @@
+# WebSocket protocol v1
+
+Load `GET /d/<slug>` over HTTP or HTTPS, then open the same origin at
+`/d/<slug>/ws?v=0.1.0` using ws or wss. The optional v field identifies
+the client in Diagnostics. Supply the browser Origin. Both requests check
+the enabled dashboard, IP/CIDR and optional device cookie. No token or
+credential belongs in the URL. Messages are UTF-8 JSON objects.
+
+## Server messages
+
+```json
+{"type":"snapshot","online":true,"revision":"f07452","entities":{"light.pendant":{"state":"on","brightness":170,"dimmable":true,"actions":["brightness"]}}}
+{"type":"state","id":"light.pendant","state":"on","brightness":150,"dimmable":true,"actions":["brightness"]}
+{"type":"ack","requestId":3,"ok":true}
+{"type":"offline"}
+{"type":"changed"}
+```
+
+A snapshot replaces all authorized states after connection or HA recovery.
+A state frame replaces only one projection. Absent fields are no longer
+known. A revision mismatch reloads the page. A changed frame precedes
+close code 4003 for a save, deletion, rename or permission change. The
+server rechecks identity on reconnect. A read-only entity has no actions.
+Restricted states withhold the underlying value.
+
+Projection fields are state, unit and supported_features when present,
+with domain-specific brightness, dimmable, percentage, temperature,
+current_temperature, min_temp, max_temp, target_temp_step, humidity or
+current_position. The server computes permitted capabilities. HA attributes,
+registry metadata and service errors are never forwarded wholesale.
+
+## Client messages
+
+```json
+{"type":"action","requestId":3,"id":"light.pendant","action":"brightness","value":150}
+```
+
+Use a positive 31-bit request number, unique among in-flight commands.
+No extra fields are accepted. A malformed frame can produce a negative ack
+with requestId 0. For recognized requests the server echoes requestId.
+Binary input, rate violations or stale sessions close the connection.
+The maximum input is 1024 bytes. Limits include 60 messages per client IP
+per 10 seconds and 200 HTTP or upgrade requests per IP per minute.
+
+| Domain | Server-recognized actions |
+| --- | --- |
+| light | turn_on, turn_off, brightness (integer 1–255) |
+| fan | turn_on, turn_off, percentage (integer 1–100) |
+| switch, input_boolean, group, automation | turn_on, turn_off |
+| climate | set_temperature (number, dashboard and device bounds) |
+| cover | open_cover, stop_cover, close_cover |
+| button, input_button | press |
+| scene, script | turn_on |
+| lock | lock, unlock |
+
+Omit value for nonnumeric actions. The backend derives the sole entity
+target from the checked grant. Brightness maps to light.turn_on with a
+brightness parameter. Percentage maps to fan.set_percentage. All other
+mappings use the approved action and checked domain. Sensitive controls
+also require an administrator decision. Devices requiring a PIN or other
+unsupported argument may reject a command.
+
+An ack confirms the HA service result only. State frames may arrive before
+an ack. The viewer tracks both and never changes device state optimistically.
+It clears pending indicators on failure, disconnect or a 15-second timeout.
+A missing state event can lead to a timeout even for an accepted command.
+Retries apply to the connection only. The server speaks native ping/pong.
+
+## Internal connections
+
+The editor resolves relative `api/init`, `api/*` and `live` paths under
+Ingress. The initial response supplies a process-specific nonce for POST
+headers and the admin WS subprotocol. Admin messages carry the discovery
+catalog and live projections. These paths do not exist on the viewer.
+
+The separate outbound HA socket authenticates once, subscribes to
+state_changed, reads get_states and the area, device and entity registries,
+and buffers intervening events. It uses correlated result IDs and ping/pong.
+On loss, the backend backs off with jitter, then authenticates, subscribes
+and resynchronizes. It never polls Core for states.

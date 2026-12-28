@@ -1,0 +1,167 @@
+import { once } from 'node:events'
+import { WebSocket } from 'ws'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fixture } from './fixture.mjs'
+import { hash } from '../dist/store.js'
+async function connect(url, origin, headers = {}) {
+  const ws = new WebSocket(url.replace('http', 'ws') + '/ws', { origin, headers })
+  const queue = [],
+    waiting = []
+  ws.on('message', (raw) => {
+    const x = JSON.parse(raw.toString())
+    if (waiting.length) waiting.shift()(x)
+    else queue.push(x)
+  })
+  await once(ws, 'open')
+  return {
+    ws,
+    read: () => (queue.length ? queue.shift() : new Promise((resolve) => waiting.push(resolve)))
+  }
+}
+test(
+  'listener isolation, upgrade policy, command relay, redaction, revocation',
+  { timeout: 8000 },
+  async (t) => {
+    const { admin, viewer, app, m, close } = await fixture()
+    t.after(close)
+    const url = viewer + '/d/living-room'
+    for (const path of [
+      '/',
+      '/api/init',
+      '/api/save',
+      '/index.html',
+      '/admin.js',
+      '/d/foo',
+      '/d/%2e%2e/admin.js'
+    ])
+      assert.equal((await fetch(viewer + path)).status, 404)
+    const html = await (await fetch(url)).text()
+    for (const secret of ['allowed_ips', 'secret', '127.0.0.1', 'switch.virtual', 'sensor.room_1'])
+      assert.ok(!html.includes(secret))
+    const row = app.store.rows.get('living-room')
+    const locked = structuredClone(row.doc)
+    locked.id = 'other'
+    locked.access.allowed_ips = ['10.0.0.1']
+    app.store.save(locked)
+    assert.equal(
+      (await fetch(viewer + '/d/other', { headers: { 'x-forwarded-for': '10.0.0.1' } })).status,
+      404
+    )
+    await assert.rejects(connect(viewer + '/d/other', viewer))
+    await assert.rejects(connect(url, 'https://wrong.invalid'))
+    const { ws, read } = await connect(url, viewer)
+    const snapshot = await read()
+    assert.equal(snapshot.type, 'snapshot')
+    assert.deepEqual(Object.keys(snapshot.entities), Object.keys(row.doc.entities))
+    assert.ok(!JSON.stringify(snapshot).includes('never-send'))
+    const action = {
+      type: 'action',
+      requestId: 10,
+      id: 'light.pendant',
+      action: 'brightness',
+      value: 150
+    }
+    for (const bad of [
+      { value: 256 },
+      { value: '150' },
+      { target: 'all' },
+      { id: 'sensor.humidity' },
+      { id: 'light.corner' },
+      { action: 'toggle' }
+    ]) {
+      ws.send(JSON.stringify({ ...action, ...bad }))
+      assert.equal((await read()).ok, false)
+    }
+    assert.equal(m.calls.length, 0)
+    m.update('sensor.room_1', '876')
+    ws.send(JSON.stringify(action))
+    const both = [await read(), await read()]
+    assert.ok(both.find((x) => x.type === 'ack').ok)
+    assert.equal(both.find((x) => x.type === 'state').brightness, 150)
+    assert.deepEqual(m.calls[0].target, { entity_id: 'light.pendant' })
+    assert.equal(m.calls[0].service_data.brightness, 150)
+    m.states.get(action.id).fail = true
+    ws.send(JSON.stringify(action))
+    assert.equal((await read()).ok, false)
+    const init = await (await fetch(admin + '/api/init')).json()
+    row.doc.access.allowed_ips = []
+    const closed = once(ws, 'close')
+    const resp = await fetch(admin + '/api/save', {
+      method: 'POST',
+      headers: { origin: admin, 'x-panel': init.csrf },
+      body: JSON.stringify({ previous: row.doc.id, rev: row.rev, doc: row.doc })
+    })
+    assert.equal(resp.status, 200, await resp.text())
+    assert.equal((await closed)[0], 4003)
+    await assert.rejects(connect(url, viewer))
+  }
+)
+test(
+  'device binding, no unauthorized upgrades or oversized messages',
+  { timeout: 5000 },
+  async (t) => {
+    const { viewer, app, close } = await fixture()
+    t.after(close)
+    const d = app.store.rows.get('living-room').doc
+    d.access.require_device = true
+    d.access.devices.panel = hash('local-test-only')
+    const url = viewer + '/d/living-room'
+    await assert.rejects(connect(url, viewer))
+    const res = await fetch(url, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { origin: viewer },
+      body: 'key=local-test-only'
+    })
+    assert.equal(res.status, 303)
+    const { ws } = await connect(url, viewer, {
+      cookie: res.headers.get('set-cookie').split(';')[0]
+    })
+    ws.send('x'.repeat(1025))
+    assert.equal((await once(ws, 'close'))[0], 1009)
+  }
+)
+test('Supervisor mode rejects local admin and disabled viewer', async (t) => {
+  const f = await fixture({ dev: undefined, enabled: false })
+  t.after(f.close)
+  assert.equal(
+    (await fetch(f.admin + '/api/init', { headers: { 'x-forwarded-for': '172.30.32.2' } })).status,
+    404
+  )
+  assert.equal((await fetch(f.viewer + '/d/living-room')).status, 404)
+})
+test(
+  'reject untrusted origins, limit bursts and escape dashboard text',
+  { timeout: 5000 },
+  async (t) => {
+    const f = await fixture()
+    t.after(f.close)
+    const row = f.app.store.rows.get('living-room')
+    row.doc.name = '"><script>alert(1)</script>'
+    const html = await (await fetch(f.viewer + '/d/living-room')).text()
+    assert.ok(!html.includes(row.doc.name))
+    const { csrf } = await (await fetch(f.admin + '/api/init')).json()
+    const bad = await fetch(f.admin + '/api/delete', {
+      method: 'POST',
+      headers: { origin: 'http://example.invalid', 'x-panel': csrf },
+      body: '{}'
+    })
+    assert.equal(bad.status, 404)
+    const { ws } = await connect(f.viewer + '/d/living-room', f.viewer)
+    const closed = once(ws, 'close')
+    for (let i = 0; i < 62; i++) ws.send('{}')
+    assert.equal((await closed)[0], 1008)
+  }
+)
+test('trusted proxies select the first untrusted hop and respect public origin', async (t) => {
+  const f = await fixture({ trusted: ['127.0.0.1'], viewerOrigin: 'https://tablet.home' })
+  t.after(f.close)
+  const url = f.viewer + '/d/living-room'
+  const headers = { 'x-forwarded-for': '127.0.0.1, 192.0.2.2' }
+  assert.equal((await fetch(url, { headers })).status, 404)
+  await assert.rejects(connect(url, 'https://tablet.home', headers))
+  await assert.rejects(connect(url, f.viewer))
+  const { ws } = await connect(url, 'https://tablet.home')
+  ws.close()
+})

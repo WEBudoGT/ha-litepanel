@@ -1,0 +1,1057 @@
+'use strict'
+const $ = (id) => document.getElementById(id),
+  el = (parent, tag, text, cls) => {
+    const n = document.createElement(tag)
+    if (text !== undefined) n.textContent = text
+    if (cls) n.className = cls
+    parent.append(n)
+    return n
+  }
+const btn = (p, s, fn, cls = 'block') => {
+  const b = el(p, 'button', s, cls)
+  b.onclick = fn
+  return b
+}
+const line = (p) => el(p, 'div', '', 'line'),
+  hint = (p, s) => el(p, 'p', s, 'hint')
+const clone = (v) => JSON.parse(JSON.stringify(v)),
+  cards = () => d.pages[page].cards
+let config,
+  rows,
+  d,
+  original,
+  page = 0,
+  selected = -1,
+  mode = 'layout',
+  library = 'entities',
+  catalog = {},
+  historyBack = [],
+  historyNext = [],
+  zoom = 0,
+  scale = 1,
+  display,
+  preview,
+  dirty = false,
+  drag,
+  filters = {},
+  live
+const fixed = ['clock', 'date', 'text', 'heading', 'divider', 'navigation'],
+  many = ['list', 'horizontal', 'vertical']
+const prettify = (s) => s.replaceAll('_', ' ').replace(/^./, (x) => x.toUpperCase())
+function notify(s) {
+  if ($('dialog').open) return alert(s)
+  $('toast').hidden = false
+  $('toast').textContent = s
+  clearTimeout(notify.timer)
+  notify.timer = setTimeout(() => ($('toast').hidden = true), 4000)
+}
+window.addEventListener('unhandledrejection', (e) => notify(e.reason.message))
+window.addEventListener('beforeunload', (e) => {
+  if (dirty) {
+    e.preventDefault()
+    e.returnValue = ''
+  }
+})
+async function api(path, body) {
+  const r = await fetch(
+    'api/' + path,
+    body
+      ? {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Panel': config.csrf },
+          body: JSON.stringify(body)
+        }
+      : {}
+  )
+  if (!r.headers.get('content-type')?.includes('json'))
+    throw Error('Session expired. Reload the editor.')
+  const result = await r.json()
+  if (!r.ok) throw Error(result.error)
+  return result
+}
+function close() {
+  if (preview) {
+    preview.destroy()
+    preview = null
+  }
+  $('dialog').close()
+}
+$('close').onclick = close
+$('dialog').oncancel = close
+function modal(title, full = false) {
+  close()
+  const dialog = $('dialog')
+  dialog.className = full ? 'full' : ''
+  dialog.querySelector('h2').textContent = title
+  $('content').replaceChildren()
+  dialog.showModal()
+  return $('content')
+}
+function field(p, title, value, change, type = 'text', opts = {}) {
+  const l = el(p, 'label', title),
+    list = Array.isArray(type)
+  const n = el(l, list ? 'select' : type === 'textarea' ? 'textarea' : 'input')
+  if (list)
+    for (const v of type) {
+      const [id, name] = Array.isArray(v) ? v : [v, v]
+      n.add(new Option(name, id))
+    }
+  else if (type !== 'textarea') n.type = type
+  Object.assign(n, opts)
+  if (type === 'checkbox') {
+    n.checked = !!value
+    l.prepend(n)
+  } else n.value = value ?? ''
+  n.onchange = () =>
+    change(type === 'checkbox' ? n.checked : type === 'number' ? Number(n.value) : n.value)
+  return n
+}
+function checkpoint() {
+  historyBack.push(clone(d))
+  if (historyBack.length > 40) historyBack.shift()
+  historyNext = []
+  dirty = true
+}
+function change(fn) {
+  checkpoint()
+  fn()
+  refresh()
+}
+function undo(from, to) {
+  if (!from.length) return
+  to.push(d)
+  d = from.pop()
+  page = 0
+  selected = -1
+  dirty = true
+  refresh()
+}
+$('undo').onclick = () => undo(historyBack, historyNext)
+$('redo').onclick = () => undo(historyNext, historyBack)
+function blank() {
+  return {
+    version: 1,
+    name: 'My home',
+    id: 'my-home',
+    theme: 'ha-dark',
+    style: {},
+    lite: true,
+    enabled: false,
+    access: { allowed_ips: [], allowed_networks: [], require_device: false, devices: {} },
+    entities: {},
+    grid: { width: 1280, height: 800, cols: 6, rows: 4, responsive: true },
+    pages: [{ name: 'Home', cards: [] }]
+  }
+}
+function openDoc(row, doc) {
+  close()
+  original = row
+  d = clone(doc || row.doc)
+  dirty = !!doc
+  page = 0
+  zoom = 0
+  selected = -1
+  historyBack = []
+  historyNext = []
+  mode = 'layout'
+  refresh()
+}
+function leave() {
+  return !dirty || confirm('Discard unsaved changes?')
+}
+$('manage').onclick = () => {
+  const p = modal('Dashboards')
+  for (const row of rows) {
+    const r = line(p)
+    btn(
+      r,
+      row.doc.name,
+      () => {
+        if (leave()) openDoc(row)
+      },
+      ''
+    )
+    el(r, 'small', row.doc.enabled ? 'Enabled' : 'Disabled')
+    btn(
+      r,
+      'Duplicate',
+      () => {
+        if (!leave()) return
+        const x = clone(row.doc)
+        x.name += ' copy'
+        x.id += '-copy'
+        x.enabled = false
+        x.access.devices = {}
+        openDoc(null, x)
+      },
+      'right'
+    )
+    btn(
+      r,
+      'Delete',
+      async () => {
+        if (!confirm('Delete ' + row.doc.name + ' and disconnect all viewers?')) return
+        await api('delete', { id: row.doc.id, rev: row.rev })
+        rows = rows.filter((x) => x !== row)
+        if (original === row) openDoc(rows[0], rows.length ? null : blank())
+        else $('manage').click()
+      },
+      'danger'
+    )
+  }
+  btn(
+    p,
+    '＋ Create dashboard',
+    () => {
+      if (leave()) openDoc(null, blank())
+    },
+    'block primary'
+  )
+  const file = field(
+    p,
+    'Import dashboard YAML',
+    '',
+    async () => {
+      const f = file.files[0]
+      if (!f || !leave()) return
+      const { doc } = await api('import', { yaml: await f.text() })
+      doc.enabled = false
+      openDoc(null, doc)
+    },
+    'file',
+    { accept: '.yml,.yaml' }
+  )
+  hint(p, 'Imports and copies start disabled. Choose a unique URL before saving.')
+}
+$('yaml').onclick = async () => {
+  const { yaml } = await api('export', { doc: d })
+  const p = modal('Edit YAML', true),
+    n = el(p, 'textarea')
+  n.value = yaml
+  n.spellcheck = false
+  const r = line(p)
+  btn(
+    r,
+    'Validate and apply',
+    async () => {
+      const { doc } = await api('import', { yaml: n.value })
+      close()
+      change(() => {
+        d = doc
+        page = 0
+        selected = -1
+      })
+    },
+    'primary'
+  )
+  const a = el(r, 'a', 'Export YAML', 'download')
+  a.download = d.id + '.yaml'
+  a.onclick = () => {
+    a.href = 'data:text/yaml;charset=utf-8,' + encodeURIComponent(n.value)
+  }
+}
+$('share').onclick = () => {
+  const p = modal('Viewer link')
+  let url = (config.viewerOrigin || 'http://' + location.hostname + ':8090') + '/d/' + d.id
+  if (!config.enabled || !d.enabled || dirty)
+    el(p, 'p', 'Save and enable the dashboard and viewer port before connecting.', 'warning')
+  const qr = el(p, 'img', '', 'qr')
+  qr.alt = 'Dashboard QR code'
+  const draw = async (v) => {
+    url = v
+    qr.src = (await api('qr', { url })).data
+  }
+  const input = field(p, 'Viewer URL · adjust the external host and port', url, draw)
+  draw(url)
+  btn(
+    p,
+    'Copy URL',
+    async () => {
+      input.select()
+      if (navigator.clipboard) await navigator.clipboard.writeText(input.value)
+      else if (!document.execCommand('copy')) return
+      close()
+      notify('Link copied')
+    },
+    'block primary'
+  )
+}
+$('diagnostics').onclick = async () => {
+  const x = await api('diagnostics', {}),
+    p = modal('Diagnostics'),
+    time = (n) => (n ? new Date(n).toLocaleString() : 'Never')
+  el(p, 'h3', 'Home Assistant · ' + (x.online ? 'Connected' : 'Offline'))
+  hint(p, 'Last activity ' + time(x.last) + ' ' + x.error)
+  for (const w of x.warnings) el(p, 'p', w, 'warning')
+  el(p, 'h3', x.viewers.length + ' connected viewers')
+  for (const v of x.viewers)
+    el(
+      p,
+      'p',
+      v.dashboard + ' · ' + v.ip + ' · v' + v.version + ' · ' + time(v.last) + ' ' + v.error
+    )
+  btn(p, 'Refresh', $('diagnostics').onclick)
+}
+$('save').onclick = async () => {
+  await api('export', { doc: d })
+  const p = modal('Review permissions')
+  el(p, 'h3', d.name + ' · ' + (d.enabled ? 'Enabled' : 'Disabled'))
+  hint(
+    p,
+    '/d/' +
+      d.id +
+      ' · ' +
+      ([...d.access.allowed_ips, ...d.access.allowed_networks].join(', ') || 'No addresses allowed')
+  )
+  hint(
+    p,
+    d.access.require_device
+      ? 'Device key required · ' + Object.keys(d.access.devices).join(', ')
+      : 'IP authorization only'
+  )
+  el(
+    p,
+    'p',
+    'All listed states are readable, including hidden cards. Controls can trigger automations or affect other devices.',
+    'warning'
+  )
+  for (const [id, r] of Object.entries(d.entities)) {
+    const row = el(p, 'div')
+    const ranges = {}
+    if (r.actions.includes('brightness'))
+      Object.assign(ranges, { min_brightness: 1, max_brightness: 255 })
+    if (r.actions.includes('percentage'))
+      Object.assign(ranges, { min_percentage: 1, max_percentage: 100 })
+    if (r.actions.includes('set_temperature'))
+      Object.assign(ranges, { min_temperature: 18, max_temperature: 28 })
+    el(row, 'strong', id)
+    hint(
+      row,
+      (r.sensitive ? 'Sensitive access · ' : '') +
+        (r.actions.join(', ') || 'Read only') +
+        ' ' +
+        Object.entries({ ...ranges, ...r.limits })
+          .map(([k, v]) => k + ' ' + v)
+          .join(', ')
+    )
+    if ((catalog[id]?.risky ?? true) && !r.sensitive)
+      btn(row, 'Review sensitive access', () => {
+        close()
+        mode = 'access'
+        inspect()
+      })
+  }
+  btn(
+    p,
+    'Save dashboard',
+    async (e) => {
+      e.target.disabled = true
+      try {
+        const row = await api('save', { doc: d, previous: original?.doc.id, rev: original?.rev })
+        rows = rows.filter((x) => x !== original)
+        rows.push(row)
+        original = row
+        d = clone(row.doc)
+        dirty = false
+        close()
+        refresh()
+        notify('Dashboard saved')
+      } finally {
+        e.target.disabled = false
+      }
+    },
+    'block primary'
+  )
+}
+function grant(id) {
+  if (id && !d.entities[id]) d.entities[id] = { actions: [], limits: {}, sensitive: false }
+}
+function linked(c) {
+  return [c.entity, ...(c.items || []), c.when?.entity].filter(Boolean)
+}
+function clean() {
+  const used = new Set(d.pages.flatMap((p) => p.cards.flatMap(linked)))
+  for (const id of Object.keys(d.entities)) if (!used.has(id)) delete d.entities[id]
+}
+function auto(id) {
+  const domain = id.split('.')[0]
+  return [
+    'light',
+    'switch',
+    'sensor',
+    'climate',
+    'cover',
+    'button',
+    'weather',
+    'fan',
+    'binary_sensor'
+  ].includes(domain)
+    ? domain
+    : 'status'
+}
+function add(type, id, x, y) {
+  const g = d.grid,
+    w = Math.min(2, g.cols),
+    h = Math.min(['brightness', 'climate', 'fan', 'light', 'cover'].includes(type) ? 2 : 1, g.rows)
+  const c = { type, w, h, x: 0, y: 0 }
+  if (many.includes(type)) c.items = id ? [id] : []
+  else if (!fixed.includes(type) && id) c.entity = id
+  if (type === 'navigation') c.page = 0
+  if (type === 'heading' || type === 'text') c.text = prettify(type)
+  if (x === undefined) {
+    let found = false
+    for (let j = 0; j <= g.rows - h && !found; j++)
+      for (let i = 0; i <= g.cols - w; i++) {
+        if (
+          cards().every((a) => a.x + a.w <= i || a.y + a.h <= j || a.x >= i + w || a.y >= j + h)
+        ) {
+          x = i
+          y = j
+          found = true
+          break
+        }
+      }
+    if (!found) return notify('No free space. Resize a card or add a page.')
+  }
+  c.x = Math.max(0, Math.min(g.cols - w, x))
+  c.y = Math.max(0, Math.min(g.rows - h, y))
+  change(() => {
+    grant(id)
+    cards().push(c)
+    selected = cards().length - 1
+    mode = 'card'
+  })
+}
+function results() {
+  const p = $('results')
+  p.replaceChildren()
+  const query = $('search').value.toLowerCase()
+  const items =
+    library === 'entities'
+      ? Object.values(catalog)
+      : config.types.map((type) => ({ type, name: prettify(type) }))
+  for (const item of items) {
+    const { id, name } = item,
+      type = item.type || auto(id)
+    if (!(name + ' ' + (id || '')).toLowerCase().includes(query)) continue
+    if (id && Object.keys(filters).some((k) => filters[k] && filters[k] !== item[k])) continue
+    const b = btn(p, '', () => add(type, id), 'entry')
+    const img = el(b, 'img')
+    img.src = 'icons/' + type + '.svg'
+    img.alt = ''
+    img.draggable = false
+    const t = el(b, 'div', name)
+    if (id) el(t, 'small', id)
+    b.title = id || name
+    b.onpointerdown = (e) => {
+      if (e.pointerType === 'touch' && e.target !== img) return
+      begin(e, { type, id, name, source: b })
+    }
+  }
+  if (!p.children.length) hint(p, 'No matches. Try another filter or check Diagnostics.')
+}
+function filterFields() {
+  const p = $('filterFields')
+  p.replaceChildren()
+  for (const k of ['area', 'domain', 'device', 'availability']) {
+    const opts = [
+      ...new Set(
+        Object.values(catalog)
+          .map((v) => v[k])
+          .filter(Boolean)
+      )
+    ].sort()
+    field(
+      p,
+      prettify(k),
+      filters[k] || '',
+      (v) => {
+        filters[k] = v
+        results()
+      },
+      [['', 'All'], ...opts]
+    )
+  }
+}
+for (const key of ['entities', 'cards'])
+  $(key).onclick = () => {
+    library = key
+    $('filters').hidden = key === 'cards'
+    for (const k of ['entities', 'cards']) $(k).classList.toggle('selected', k === key)
+    results()
+  }
+$('search').oninput = results
+function begin(e, data) {
+  if (e.button !== 0) return
+  drag = { ...data, startX: e.clientX, startY: e.clientY, pointer: e.pointerId }
+  e.currentTarget.setPointerCapture(e.pointerId)
+}
+function point(e) {
+  const box = $('canvas').getBoundingClientRect()
+  return [
+    ((e.clientX - box.left) * d.grid.cols) / box.width,
+    ((e.clientY - box.top) * d.grid.rows) / box.height
+  ]
+}
+document.addEventListener('pointermove', (e) => {
+  if (!drag || drag.pointer !== e.pointerId) return
+  const dx = e.clientX - drag.startX,
+    dy = e.clientY - drag.startY
+  if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 5) return
+  const a = drag
+  if (!a.moved) {
+    a.moved = true
+    if (a.source) a.ghost = el(document.body, 'div', a.name, 'ghost')
+    else checkpoint()
+  }
+  if (a.ghost) {
+    a.ghost.style.left = e.clientX + 'px'
+    a.ghost.style.top = e.clientY + 'px'
+    return
+  }
+  const g = d.grid,
+    mx = Math.round((dx * g.cols) / (scale * g.width)),
+    my = Math.round((dy * g.rows) / (scale * g.height)),
+    c = cards()[a.i]
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
+  if (a.resize) {
+    c.w = clamp(a.c.w + mx, 1, g.cols - c.x)
+    c.h = clamp(a.c.h + my, 1, g.rows - c.y)
+  } else {
+    c.x = clamp(a.c.x + mx, 0, g.cols - c.w)
+    c.y = clamp(a.c.y + my, 0, g.rows - c.h)
+  }
+  Lite.place(a.frame, c, g)
+})
+document.addEventListener('pointerup', (e) => {
+  const a = drag
+  if (!a || a.pointer !== e.pointerId) return
+  drag = null
+  if (a.source) {
+    if (!a.moved) return
+    a.ghost.remove()
+    a.source.addEventListener('click', (e) => e.stopImmediatePropagation(), {
+      capture: true,
+      once: true
+    })
+    setTimeout(() => results(), 50)
+    const [x, y] = point(e)
+    if (x >= 0 && x < d.grid.cols && y >= 0 && y < d.grid.rows)
+      add(a.type, a.id, Math.floor(x), Math.floor(y))
+  } else {
+    selected = a.i
+    mode = 'card'
+    refresh()
+  }
+})
+document.addEventListener('pointercancel', () => {
+  drag?.ghost?.remove()
+  drag = null
+  refresh()
+})
+function size() {
+  if (!d) return
+  const g = d.grid,
+    v = $('viewport')
+  scale =
+    zoom ||
+    Math.max(0.1, Math.min((v.clientWidth - 48) / g.width, (v.clientHeight - 48) / g.height))
+  Object.assign($('holder').style, {
+    width: g.width * scale + 'px',
+    height: g.height * scale + 'px'
+  })
+  Object.assign($('canvas').style, {
+    width: g.width + 'px',
+    height: g.height + 'px',
+    transform: 'scale(' + scale + ')'
+  })
+  $('zoom').textContent = Math.round(scale * 100) + '%'
+  $('size').textContent = g.width + ' × ' + g.height
+}
+new ResizeObserver(size).observe($('viewport'))
+for (const k of ['less', 'zoom', 'more'])
+  $(k).onclick = () => {
+    zoom = k === 'zoom' ? 0 : Math.max(0.1, Math.min(3, scale + (k === 'less' ? -0.1 : 0.1)))
+    size()
+  }
+function hydrate(view) {
+  for (const id of Object.keys(d.entities)) view.update(id, catalog[id] || { state: 'unavailable' })
+}
+function draw() {
+  display?.destroy()
+  const canvas = $('canvas')
+  display = Lite.render(
+    canvas,
+    d,
+    page,
+    null,
+    (n) => {
+      page = n
+      refresh()
+    },
+    'icons/'
+  )
+  hydrate(display)
+  for (const [i, f] of [...canvas.children].entries()) {
+    f.style.visibility = 'visible'
+    if (i === selected) {
+      f.classList.add('picked')
+      el(f, 'span', '↘', 'grip')
+    }
+    f.onpointerdown = (e) =>
+      begin(e, { i, c: clone(cards()[i]), frame: f, resize: e.target.className === 'grip' })
+  }
+  if (!cards().length) el(canvas, 'div', 'Drop an entity here or choose a card', 'empty')
+  size()
+}
+function refresh() {
+  $('title').textContent = d.name + (dirty ? ' *' : '')
+  $('undo').disabled = !historyBack.length
+  $('redo').disabled = !historyNext.length
+  $('pages').replaceChildren()
+  d.pages.forEach((p, i) =>
+    btn(
+      $('pages'),
+      p.name,
+      () => {
+        selected = -1
+        page = i
+        refresh()
+      },
+      i === page ? 'selected' : ''
+    )
+  )
+  draw()
+  inspect()
+}
+$('addPage').onclick = () => {
+  const name = prompt('Page name', 'Page ' + (d.pages.length + 1))
+  if (name)
+    change(() => {
+      page = d.pages.push({ name, cards: [] }) - 1
+      selected = -1
+    })
+}
+$('editPage').onclick = () => {
+  const p = modal('Page settings')
+  field(p, 'Name', d.pages[page].name, (v) => change(() => (d.pages[page].name = v)))
+  if (d.pages.length > 1)
+    btn(
+      p,
+      'Delete page',
+      () => {
+        if (confirm('Remove this page and all its cards?')) {
+          close()
+          change(() => {
+            d.pages.splice(page, 1)
+            for (const c of d.pages.flatMap((v) => v.cards))
+              if (c.page >= page) c.page = Math.max(0, c.page - 1)
+            clean()
+            page = 0
+            selected = -1
+          })
+        }
+      },
+      'block danger'
+    )
+}
+$('preview').onclick = () => {
+  const p = modal(d.name + ' · Read-only preview', true),
+    tabs = line(p),
+    box = el(p, 'div')
+  function show(n) {
+    preview?.destroy()
+    preview = Lite.render(box, d, n, null, show, 'icons/')
+    const g = d.grid
+    box.style.width = '100%'
+    box.style.height = g.responsive ? '72vh' : (box.clientWidth * g.height) / g.width + 'px'
+    hydrate(preview)
+  }
+  d.pages.forEach((v, i) => btn(tabs, v.name, () => show(i), ''))
+  show(page)
+}
+for (const k of ['layout', 'theme', 'card', 'access'])
+  $(k).onclick = () => {
+    mode = k
+    inspect()
+  }
+function inspect() {
+  const p = $('fields')
+  p.replaceChildren()
+  for (const b of $('inspectorTabs').children) b.classList.toggle('selected', b.id === mode)
+  function prop(parent, obj, key, label, type = 'text', fallback = '', optional = false) {
+    const n = field(
+      parent,
+      label,
+      obj[key] ?? fallback,
+      (v) => {
+        if (
+          type === 'number' &&
+          (!Number.isFinite(v) ||
+            v < 0 ||
+            (['width', 'height', 'cols', 'rows', 'w', 'h'].includes(key) && v === 0))
+        ) {
+          n.value = obj[key] ?? fallback
+          return
+        }
+        const edit = () => {
+          if (optional && (v === '' || v === 0)) delete obj[key]
+          else obj[key] = v
+        }
+        if (['number', 'text', 'textarea', 'color'].includes(type)) {
+          checkpoint()
+          edit()
+          draw()
+          $('title').textContent = d.name + ' *'
+          $('undo').disabled = false
+          $('redo').disabled = true
+          if (key === 'cols' || key === 'rows') inspect()
+        } else change(edit)
+      },
+      type
+    )
+    return n
+  }
+  const g = d.grid,
+    c = cards()[selected],
+    s = d.style
+  const choices = [...new Set([...Object.keys(catalog), ...Object.keys(d.entities)])].sort()
+  const choose = (parent, label, id, fn) =>
+    field(
+      parent,
+      label,
+      id || '',
+      (v) =>
+        change(() => {
+          fn(v)
+          grant(v)
+          clean()
+        }),
+      [['', 'None'], ...choices]
+    )
+  function permissions(id) {
+    const r = d.entities[id],
+      info = catalog[id]
+    if (!r) return
+    el(p, 'h3', id)
+    if (info?.risky ?? true) {
+      el(
+        p,
+        'p',
+        'Sensitive or unclassified. Check indirect effects, including automations.',
+        'warning'
+      )
+      prop(p, r, 'sensitive', 'I approve access to this entity', 'checkbox')
+    }
+    hint(p, 'Applies to this entity across every page.')
+    const actions = info?.actions || []
+    if (!actions.length && !r.actions.length) return hint(p, 'Read only')
+    field(
+      p,
+      'Read only',
+      !r.actions.length,
+      (v) =>
+        change(() => {
+          r.actions = v ? [] : actions.slice(0, 1)
+        }),
+      'checkbox'
+    )
+    for (const a of new Set([...actions, ...r.actions])) {
+      field(
+        p,
+        prettify(a),
+        r.actions.includes(a),
+        (v) =>
+          change(() => {
+            r.actions = v ? [...r.actions, a] : r.actions.filter((x) => x !== a)
+          }),
+        'checkbox'
+      )
+      if (r.actions.includes(a) && ['set_temperature', 'brightness', 'percentage'].includes(a)) {
+        const key = a.replace('set_', ''),
+          l = line(p)
+        prop(l, r.limits, 'min_' + key, 'Minimum', 'number', key === 'temperature' ? 18 : 1)
+        prop(
+          l,
+          r.limits,
+          'max_' + key,
+          'Maximum',
+          'number',
+          key === 'temperature' ? 28 : key === 'percentage' ? 100 : 255
+        )
+      }
+    }
+  }
+  if (mode === 'layout') {
+    el(p, 'h2', 'Dashboard')
+    prop(p, d, 'name', 'Name')
+    prop(p, d, 'id', 'URL slug')
+    prop(p, d, 'enabled', 'Enable dashboard', 'checkbox')
+    el(p, 'hr')
+    el(p, 'h3', 'Canvas')
+    const presets = ['480x480', '800x480', '1024x600', '1280x800', '1920x1080'],
+      v = g.width + 'x' + g.height
+    field(
+      p,
+      'Resolution',
+      presets.includes(v) ? v : 'Custom',
+      (v) => {
+        if (v !== 'Custom')
+          change(() => {
+            ;[g.width, g.height] = v.split('x').map(Number)
+            zoom = 0
+          })
+        else $('fields').querySelector('input[type=number]').focus()
+      },
+      [...presets, 'Custom']
+    )
+    const dim = line(p)
+    prop(dim, g, 'width', 'Width', 'number')
+    prop(dim, g, 'height', 'Height', 'number')
+    btn(p, 'Rotate portrait / landscape', () =>
+      change(() => {
+        ;[g.width, g.height] = [g.height, g.width]
+      })
+    )
+    const cells = line(p)
+    prop(cells, g, 'cols', 'Columns', 'number')
+    prop(cells, g, 'rows', 'Rows', 'number')
+    prop(p, g, 'responsive', 'Stretch to fit viewer', 'checkbox')
+    hint(
+      p,
+      'Drag an icon or tap a library item to add it. Select a card and drag its bottom corner to resize.'
+    )
+    if (d.pages.some((p) => p.cards.some((c) => c.x + c.w > g.cols || c.y + c.h > g.rows)))
+      btn(p, 'Fit cards inside grid', () =>
+        change(() => {
+          for (const c of d.pages.flatMap((a) => a.cards)) {
+            c.w = Math.min(g.cols, c.w)
+            c.h = Math.min(g.rows, c.h)
+            c.x = Math.min(c.x, g.cols - c.w)
+            c.y = Math.min(c.y, g.rows - c.h)
+          }
+        })
+      )
+  } else if (mode === 'access') {
+    const a = d.access
+    el(p, 'h2', 'Viewer access')
+    if (!config.enabled)
+      el(p, 'p', 'Viewer listener disabled. Enable it in app configuration.', 'warning')
+    for (const [key, label] of [
+      ['allowed_ips', 'IPv4 / IPv6 addresses'],
+      ['allowed_networks', 'CIDR networks']
+    ]) {
+      field(
+        p,
+        label,
+        a[key].join('\n'),
+        (v) => change(() => (a[key] = v.split(/[\s,]+/).filter(Boolean))),
+        'textarea',
+        { rows: 3 }
+      )
+    }
+    hint(p, 'Empty lists deny all devices. Assign one address or network per line.')
+    prop(p, a, 'require_device', 'Also require a device key', 'checkbox')
+    for (const name of Object.keys(a.devices))
+      btn(p, 'Revoke ' + name, () => change(() => delete a.devices[name]))
+    btn(p, 'Generate device key', async () => {
+      const name = prompt('Device ID (lowercase letters, numbers and hyphens)')
+      if (!name || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(name) || name in a.devices)
+        return notify('Choose a unique device ID.')
+      const key = await api('key', {})
+      change(() => {
+        a.devices[name] = key.hash
+        a.require_device = true
+      })
+      prompt('Copy now. Save the dashboard and enter this key on the device.', key.key)
+    })
+    el(p, 'hr')
+    el(p, 'h2', 'Entity grants')
+    for (const id of Object.keys(d.entities)) permissions(id)
+    btn(p, 'Remove unused grants', () => change(clean))
+  } else if (mode === 'card') {
+    if (!c) return hint(p, 'Select a card to adjust its appearance and controls.')
+    el(p, 'h2', prettify(c.type))
+    if (many.includes(c.type)) {
+      for (const [i, id] of c.items.entries())
+        choose(p, 'Member ' + (i + 1), id, (v) => {
+          if (v) c.items[i] = v
+          else c.items.splice(i, 1)
+        })
+      choose(p, 'Add member', '', (v) => {
+        if (v) c.items.push(v)
+      })
+    } else if (!fixed.includes(c.type))
+      choose(p, 'Entity', c.entity, (v) => {
+        if (v) c.entity = v
+        else delete c.entity
+      })
+    if (!['divider', 'text', 'heading'].includes(c.type))
+      prop(p, c, 'name', 'Display name', 'text', '', true)
+    if (['heading', 'text'].includes(c.type)) prop(p, c, 'text', 'Text', 'textarea')
+    if (c.type === 'navigation')
+      field(
+        p,
+        'Destination',
+        c.page,
+        (v) => change(() => (c.page = Number(v))),
+        d.pages.map((v, i) => [String(i), v.name])
+      )
+    if (c.type === 'clock') prop(p, c, 'hour12', '12 hour time', 'checkbox')
+    if (c.entity) {
+      prop(p, c, 'icon', 'Icon', [['', 'Automatic'], ...config.icons], '', true)
+      prop(p, c, 'unit', 'Unit override', 'text', '', true)
+      field(
+        p,
+        'Decimal places',
+        c.precision ?? '',
+        (v) =>
+          change(() => {
+            if (v === '') delete c.precision
+            else c.precision = Number(v)
+          }),
+        [['', 'Automatic'], '0', '1', '2', '3', '4']
+      )
+    }
+    const style = line(p)
+    prop(style, c, 'color', 'Accent', 'color', '#57caff')
+    prop(style, c, 'font', 'Text size', 'number', s.font || 20, true)
+    const dimensions = line(p)
+    prop(dimensions, c, 'w', 'Columns', 'number')
+    prop(dimensions, c, 'h', 'Rows', 'number')
+    choose(p, 'Visible when', c.when?.entity, (v) => {
+      if (v) c.when = { entity: v, state: 'on' }
+      else delete c.when
+    })
+    if (c.when) prop(p, c.when, 'state', 'State equals')
+    btn(
+      p,
+      'Remove card',
+      () =>
+        change(() => {
+          cards().splice(selected, 1)
+          selected = -1
+          clean()
+        }),
+      'block danger'
+    )
+    for (const id of c.items || [c.entity]) if (id) permissions(id)
+  } else {
+    el(p, 'h2', 'Theme')
+    for (const t of config.themes) {
+      const sample = el(p, 'div', prettify(t), 'lp swatch ' + t)
+      sample.tabIndex = 0
+      el(sample, 'b', d.theme === t ? '✓' : 'Aa')
+      sample.onclick = () =>
+        change(() => {
+          d.theme = t
+          d.style = {}
+        })
+      sample.onkeydown = (e) => {
+        if (e.key === 'Enter') sample.click()
+      }
+    }
+    prop(p, d, 'lite', 'Lightweight mode', 'checkbox')
+    prop(p, s, 'name', 'Custom theme name', 'text', '', true)
+    const css = getComputedStyle($('canvas'))
+    for (const pair of [
+      ['background', 'card'],
+      ['accent', 'text'],
+      ['active', 'inactive']
+    ]) {
+      const r = line(p)
+      for (const k of pair)
+        prop(
+          r,
+          s,
+          k,
+          prettify(k),
+          'color',
+          css
+            .getPropertyValue('--' + k)
+            .trim()
+            .slice(0, 7)
+        )
+    }
+    for (const k of ['font', 'radius', 'spacing'])
+      prop(p, s, k, prettify(k) + ' (px)', 'number', parseInt(css.getPropertyValue('--' + k)))
+    const image = field(
+      p,
+      'Background image',
+      '',
+      () => {
+        const file = image.files[0]
+        if (!file || file.size > 370000) return notify('Choose a PNG, JPEG or WebP below 370 KB.')
+        const reader = new FileReader()
+        reader.onload = () => change(() => (s.image = reader.result))
+        reader.readAsDataURL(file)
+      },
+      'file',
+      { accept: 'image/png,image/jpeg,image/webp' }
+    )
+    if (s.image) btn(p, 'Remove background', () => change(() => delete s.image))
+    for (const row of rows)
+      if (row.doc.style.name)
+        btn(p, 'Use ' + row.doc.style.name, () =>
+          change(() => {
+            d.theme = row.doc.theme
+            d.style = clone(row.doc.style)
+          })
+        )
+  }
+}
+function health(ok) {
+  $('health').className = ok ? 'live' : ''
+  $('health').textContent = ok ? 'Connected' : 'Offline'
+}
+function connect() {
+  const url = new URL('live', location.href)
+  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  live = new WebSocket(url, config.csrf)
+  live.onclose = () => {
+    health(false)
+    setTimeout(connect, 3000)
+  }
+  live.onmessage = (e) => {
+    const m = JSON.parse(e.data)
+    if (m.type === 'offline') health(false)
+    if (m.type === 'catalog') {
+      health(m.online)
+      catalog = {}
+      for (const item of m.items)
+        catalog[item.id] = {
+          ...item,
+          domain: item.id.split('.')[0],
+          availability: ['unknown', 'unavailable'].includes(item.state) ? item.state : 'Available'
+        }
+      filterFields()
+      results()
+      refresh()
+    }
+    if (m.type === 'state') {
+      const before = catalog[m.id]
+      const s = (catalog[m.id] = {
+        ...before,
+        ...m,
+        domain: m.id.split('.')[0],
+        availability: ['unknown', 'unavailable'].includes(m.state) ? m.state : 'Available'
+      })
+      if (!before || before.availability !== s.availability || before.name !== s.name) results()
+      if (d.entities[m.id]) {
+        display.update(m.id, s)
+        preview?.update(m.id, s)
+      }
+    }
+  }
+}
+async function start() {
+  config = await api('init')
+  rows = config.rows
+  openDoc(rows[0], rows.length ? null : blank())
+  dirty = false
+  refresh()
+  $('entities').click()
+  connect()
+  if (config.warnings.length) notify(config.warnings.join(' · '))
+}
+start()

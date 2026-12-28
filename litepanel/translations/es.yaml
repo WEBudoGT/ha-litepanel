@@ -1,0 +1,12 @@
+configuration:
+  viewer_enabled:
+    name: Activar visor
+    description: Asigna también un puerto de red y autoriza direcciones en cada panel.
+  trusted_proxies:
+    name: Proxies de confianza
+    description: Direcciones IP o redes autorizadas para reenviar la IP del cliente. Para acceso directo deja la lista vacía.
+  viewer_origin:
+    name: Origen del visor
+    description: Protocolo, servidor y puerto sin ruta, por ejemplo http://homeassistant.local:8090
+network:
+  8080/tcp: Visor de paneles (puerto sugerido 8090)
