@@ -1,18 +1,19 @@
 # WebSocket protocol v1
 
 Load `GET /d/<slug>` over HTTP or HTTPS, then open the same origin at
-`/d/<slug>/ws?v=0.5.1` using ws or wss. The optional v field identifies
-the client in Diagnostics. Supply the browser Origin. Both requests check
+`/d/<slug>/ws?v=0.5.2&receipts=1` using ws or wss. The v field identifies
+the client in Diagnostics. The receipts flag enables delivery tracking.
+Supply the browser Origin. Both requests check
 the enabled dashboard, IP/CIDR and optional device cookie. No token or
 credential belongs in the URL. Messages are UTF-8 JSON objects.
 
 ## Server messages
 
 ```json
-{"type":"snapshot","seq":1,"online":true,"revision":"f07452","entities":{"light.pendant":{"state":"on","brightness":170,"dimmable":true,"actions":["brightness"]}}}
+{"type":"snapshot","seq":1,"receipts":true,"online":true,"revision":"f07452","entities":{"light.pendant":{"state":"on","brightness":170,"dimmable":true,"actions":["brightness"]}}}
 {"type":"state","seq":2,"id":"light.pendant","state":"on","brightness":150,"dimmable":true,"actions":["brightness"]}
 {"type":"ack","requestId":3,"ok":true}
-{"type":"heartbeat","seq":2}
+{"type":"heartbeat","seq":2,"beat":1}
 {"type":"offline","seq":3}
 {"type":"changed"}
 ```
@@ -26,17 +27,40 @@ Restricted states withhold the underlying value.
 
 Each viewer connection has its own sequence counter. Snapshots, state
 updates and offline notifications advance it. Unrelated entities and
-acknowledgements do not. A snapshot establishes a new baseline. Every
-30 seconds the server sends a small heartbeat with the latest sequence
-alongside its native WebSocket ping. The viewer sends no heartbeat reply
-and makes no periodic state requests.
+acknowledgements do not. A snapshot establishes a new baseline.
 
-On a sequence gap, a heartbeat mismatch, or 70 seconds without a heartbeat
-or snapshot, the viewer abandons the socket and reconnects with backoff.
-The first snapshot on a connection has a 20-second deadline. Returning to
-the foreground or coming back online also opens a fresh connection. The
-normal authorization and snapshot path restores the current page from
-the server's state cache. The viewer never resends commands on recovery.
+## Viewer delivery
+
+After a snapshot with `receipts: true`, the viewer reports the highest
+contiguous sequence it has applied. It confirms snapshots immediately,
+batches changes for up to 500 ms and replies to each 10-second heartbeat
+immediately with the matching beat number. Example viewer messages follow.
+
+```json
+{"type":"receipt","seq":2}
+{"type":"receipt","seq":2,"beat":1}
+```
+
+Receipt sequences must be positive and cannot decrease or exceed the
+last sequence sent. Beat numbers must be fresh and already issued.
+Invalid receipts close the socket. A separate limit of 40 receipts per
+socket per 10 seconds keeps them outside the command budget. Receipts
+never trigger HA services or change permissions.
+
+The server checks outstanding batches after three seconds. If the oldest
+batch remains unconfirmed, it sends one authorized snapshot from memory
+to that viewer. No further recovery snapshot is sent until the viewer
+confirms the first. On a gap, the viewer pauses commands and waits for
+the new baseline. The server terminates a connection after 25 seconds
+without a valid heartbeat reply covering any recovery snapshot. The
+viewer has its own 25-second deadline for heartbeats or snapshots and a
+20-second initial snapshot deadline. A native pong does not extend these
+deadlines. Reconnects use backoff. Returning to the foreground or coming
+back online also refreshes the connection. Commands are never replayed.
+
+Without negotiation, older clients continue to receive the original
+30-second heartbeat without a beat number. The viewer retains the
+70-second fallback for an older server. Neither mode polls Home Assistant.
 
 Projection fields are state, unit and supported_features when present,
 with domain-specific brightness, dimmable, percentage, temperature,
@@ -60,7 +84,7 @@ Use a positive 31-bit request number, unique among in-flight commands.
 No extra fields are accepted. A malformed frame can produce a negative ack
 with requestId 0. For recognized requests the server echoes requestId.
 Binary input, rate violations or stale sessions close the connection.
-The maximum input is 1024 bytes. Limits include 60 messages per client IP
+The maximum input is 1024 bytes. Limits include 60 command frames per client IP
 per 10 seconds and 200 HTTP or upgrade requests per IP per minute.
 
 | Domain | Server-recognized actions |

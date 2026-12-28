@@ -23,34 +23,38 @@ dashboard.pages.push({
 })
 f.app.store.save(dashboard, livingRoom.doc.id, livingRoom.rev)
 try {
-  const context = await browser.newContext({
-    viewport: { width: 1280, height: 800 },
-    hasTouch: true
-  })
-  context.setDefaultTimeout(5000)
   const errors = [],
     external = [],
     hosts = [new URL(f.admin).host, new URL(f.viewer).host]
-  await context.route('**/*', (route) => {
-    const u = new URL(route.request().url())
-    if (!hosts.includes(u.host)) {
-      external.push(u.host)
-      return route.abort()
-    }
-    return route.continue()
-  })
-  context.on('page', (p) => {
-    p.on('pageerror', (e) => {
-      console.error(e)
-      errors.push(e.message)
+  async function deviceContext() {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      hasTouch: true
     })
-    p.on('websocket', (ws) => {
-      if (!hosts.includes(new URL(ws.url()).host)) external.push(ws.url())
+    context.setDefaultTimeout(5000)
+    await context.route('**/*', (route) => {
+      const u = new URL(route.request().url())
+      if (!hosts.includes(u.host)) {
+        external.push(u.host)
+        return route.abort()
+      }
+      return route.continue()
     })
-    p.on('response', (r) => {
-      if (r.status() >= 400) errors.push(String(r.status()) + ' ' + r.url())
+    context.on('page', (p) => {
+      p.on('pageerror', (e) => {
+        console.error(e)
+        errors.push(e.message)
+      })
+      p.on('websocket', (ws) => {
+        if (!hosts.includes(new URL(ws.url()).host)) external.push(ws.url())
+      })
+      p.on('response', (r) => {
+        if (r.status() >= 400) errors.push(String(r.status()) + ' ' + r.url())
+      })
     })
-  })
+    return context
+  }
+  const context = await deviceContext()
   const editor = await context.newPage(),
     view = await context.newPage()
   // Emulate prefix removal performed by Ingress on both HTTP and upgrades.
@@ -147,16 +151,28 @@ try {
   lamp.fail = false
   await range.waitFor()
   // A second device can stop delivering data to JS while native pongs still work.
-  const tablet = await context.newPage()
+  // The simulated clock affects every page in its context. Only advance the tablet.
+  const tabletContext = await deviceContext()
+  const tablet = await tabletContext.newPage()
+  let otherReconnects = 0
+  view.on('websocket', () => otherReconnects++)
   await tablet.clock.install()
   await tablet.addInitScript(() => {
     window.connections = 0
+    window.replies = []
+    window.snapshots = 0
     window.WebSocket = class extends WebSocket {
+      send(data) {
+        const frame = JSON.parse(data)
+        if (frame.type === 'receipt') window.replies.push(frame)
+        super.send(data)
+      }
       constructor(url) {
         super(url)
         window.connections++
         this.addEventListener('message', (event) => {
           const frame = JSON.parse(event.data)
+          if (frame.type === 'snapshot') window.snapshots++
           if (window.dropOne && frame.type === 'state') {
             window.dropOne = false
             event.stopImmediatePropagation()
@@ -170,29 +186,41 @@ try {
   await tablet.getByRole('button', { name: 'Music' }).click()
   await tablet.getByRole('button', { name: 'Hide header' }).click()
   const mirrored = tablet.locator('.lp-side-dimmer')
+  for (let i = 0; i < 12; i++) f.m.update('light.pendant', 'on', { brightness: 110 + i })
+  await tablet.waitForFunction(() => window.replies.some((r) => r.seq === 13))
+  assert.deepEqual(await tablet.evaluate(() => window.replies.map((r) => r.seq)), [1, 13])
   await setLevel(153)
   await mirrored.getByText('60%').waitFor()
   assert.equal(await tablet.evaluate(() => window.connections), 1)
-  // Drop just the last state. The next heartbeat must detect the missing update.
+  // Drop just the last state. Only this viewer should get a recovery snapshot.
   await tablet.evaluate(() => {
     window.dropOne = true
   })
   await setLevel(204)
-  await mirrored.getByText('80%').waitFor({ timeout: 36000 })
-  assert.equal(await tablet.evaluate(() => window.connections), 2)
+  await mirrored.getByText('80%').waitFor({ timeout: 8000 })
+  assert.equal(await tablet.evaluate(() => window.connections), 1)
+  assert.equal(await tablet.evaluate(() => window.snapshots), 2)
+  await tablet.waitForFunction(() => window.replies.some((r) => r.beat === 1), null, {
+    timeout: 12000
+  })
+  await editor.click('#diagnostics')
+  await editor.getByText('Recovery snapshots this connection · 1').waitFor()
+  assert.equal(await editor.getByText('Recovery snapshots this connection · 0').count(), 1)
+  assert.equal(await editor.getByText(/Last processed update/).count(), 2)
+  await editor.click('#close')
   // Lose all data, including heartbeats, without closing the socket.
   await tablet.evaluate(() => {
     window.stall = true
   })
   await setLevel(102)
   await pendant.getByText('40%').waitFor()
-  await tablet.clock.fastForward(71000)
+  await tablet.clock.fastForward(26000)
   await tablet.locator('#connection').filter({ hasText: 'Offline' }).waitFor({ state: 'attached' })
   await tablet.evaluate(() => {
     window.stall = false
   })
   await mirrored.getByText('40%').waitFor()
-  assert.equal(await tablet.evaluate(() => window.connections), 3)
+  assert.equal(await tablet.evaluate(() => window.connections), 2)
   // Waking the page should refresh state without waiting for the timeout.
   await tablet.evaluate(() => {
     const slider = document.querySelector('.lp-side-dimmer input')
@@ -207,17 +235,18 @@ try {
     document.dispatchEvent(new Event('visibilitychange'))
   })
   await mirrored.getByText('20%').waitFor()
-  assert.equal(await tablet.evaluate(() => window.connections), 4)
+  assert.equal(await tablet.evaluate(() => window.connections), 3)
   // A network return also replaces a silent connection without reloading.
   await tablet.evaluate(() => window.dispatchEvent(new Event('online')))
   await tablet.locator('#connection.online').waitFor({ state: 'attached' })
-  assert.equal(await tablet.evaluate(() => window.connections), 5)
+  assert.equal(await tablet.evaluate(() => window.connections), 4)
   assert.equal(await tablet.locator('#bar').isVisible(), false)
   assert.equal(
     await tablet.locator('.lp-page-strip').getAttribute('aria-label'),
     'Page 2 of 3, Music'
   )
-  await tablet.close()
+  assert.equal(otherReconnects, 0)
+  await tabletContext.close()
   await setLevel(95)
   await pendant.getByText('37%').waitFor()
   f.m.update('sensor.humidity', '42')

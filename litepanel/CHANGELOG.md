@@ -1,3 +1,9 @@
+# 0.5.2
+
+- Confirm batches of updates from each viewer and check for a reply every 10 seconds.
+- Resend the latest authorized state to lagging viewers and reconnect silent viewers after 25 seconds.
+- Show socket activity, processed updates, heartbeat replies and recovery counts in Diagnostics.
+
 # 0.5.1
 
 - Choose whether to show the vertical dimmer on each compact light card.

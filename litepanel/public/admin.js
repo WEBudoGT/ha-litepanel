@@ -331,12 +331,27 @@ $('diagnostics').onclick = async () => {
   hint(p, 'Last activity ' + time(x.last) + ' ' + x.error)
   for (const w of x.warnings) el(p, 'p', w, 'warning')
   el(p, 'h3', x.viewers.length + ' connected viewers')
-  for (const v of x.viewers)
-    el(
-      p,
-      'p',
-      v.dashboard + ' · ' + v.ip + ' · v' + v.version + ' · ' + time(v.last) + ' ' + v.error
-    )
+  for (const v of x.viewers) {
+    const delivery = v.delivery
+    el(p, 'hr')
+    el(p, 'strong', v.dashboard + ' · ' + v.ip + ' · v' + v.version)
+    hint(p, 'Socket activity · ' + time(v.last))
+    if (delivery) {
+      const pending = delivery.sent - delivery.processed
+      const status = delivery.missedHeartbeat
+        ? 'Viewer reply overdue'
+        : delivery.syncing
+          ? 'Resyncing'
+          : pending
+            ? pending + ' pending'
+            : 'Up to date'
+      el(p, 'p', status + ' · Processed ' + delivery.processed + ' of ' + delivery.sent)
+      hint(p, 'Last processed update · ' + time(delivery.processedAt))
+      hint(p, 'Last viewer heartbeat reply · ' + time(delivery.repliedAt))
+      hint(p, 'Recovery snapshots this connection · ' + delivery.resyncs)
+    } else hint(p, 'Delivery tracking unavailable. Reload this viewer to update it.')
+    if (v.error) el(p, 'p', v.error, 'warning')
+  }
   btn(p, 'Refresh', $('diagnostics').onclick)
 }
 $('save').onclick = async () => {

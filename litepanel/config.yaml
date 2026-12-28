@@ -1,5 +1,5 @@
 name: HA-LitePanel
-version: "0.5.1"
+version: "0.5.2"
 slug: ha_litepanel
 description: Local dashboards for low-power wall tablets with a visual editor
 arch: [amd64, aarch64]

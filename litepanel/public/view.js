@@ -542,6 +542,9 @@
     gesture,
     socket,
     sequence,
+    receipts = false,
+    receiptTimer,
+    syncing = false,
     watchdog,
     reconnectTimer,
     display,
@@ -742,16 +745,32 @@
     if (!ok) for (var key in requests) finish(key, 'Disconnected')
     document.body.classList.toggle('disconnected', !ok)
   }
+  function confirmDelivery(beat) {
+    clearTimeout(receiptTimer)
+    receiptTimer = null
+    if (!receipts || !socket || socket.readyState !== 1) return
+    socket.send(JSON.stringify({ type: 'receipt', seq: sequence, beat: beat }))
+  }
+  function waitForSnapshot() {
+    if (!receipts) return retryConnection()
+    if (syncing) return
+    syncing = true
+    health(false)
+    status.textContent = 'Syncing…'
+  }
   function receive(event) {
     var m = JSON.parse(event.data),
       id
     if (m.type === 'heartbeat') {
-      if (m.seq !== sequence) return retryConnection()
-      armWatchdog(70000)
+      if (sequence === null) return
+      if (receipts) confirmDelivery(m.beat)
+      if (m.seq !== sequence) return waitForSnapshot()
+      if (!syncing) armWatchdog(receipts ? 25000 : 70000)
       return
     }
     if (m.type === 'state' || m.type === 'offline') {
-      if (sequence === null || m.seq !== sequence + 1) return retryConnection()
+      if (syncing || sequence === null) return
+      if (m.seq !== sequence + 1) return waitForSnapshot()
     }
     if (m.type === 'snapshot') {
       if (m.revision !== d.revision) {
@@ -760,9 +779,11 @@
         return
       }
       retry = 500
+      receipts = m.receipts === true
+      syncing = false
       health(m.online)
       for (id in m.entities) update(id, m.entities[id])
-      armWatchdog(70000)
+      armWatchdog(receipts ? 25000 : 70000)
     } else if (m.type === 'state') update(m.id, m)
     else if (m.type === 'ack') {
       var r = requests[m.requestId]
@@ -787,7 +808,14 @@
       stopped = true
       window.location.reload()
     } else if (m.type === 'offline') health(false)
-    if (m.seq !== undefined) sequence = m.seq
+    if (m.seq !== undefined) {
+      // Confirm only after applying the frame. A burst needs one cumulative receipt.
+      sequence = m.seq
+      if (receipts) {
+        if (m.type === 'snapshot') confirmDelivery()
+        else if (!receiptTimer) receiptTimer = setTimeout(confirmDelivery, 500)
+      }
+    }
   }
   function armWatchdog(ms) {
     clearTimeout(watchdog)
@@ -796,6 +824,10 @@
   function disconnect() {
     clearTimeout(watchdog)
     clearTimeout(reconnectTimer)
+    clearTimeout(receiptTimer)
+    receiptTimer = null
+    receipts = false
+    syncing = false
     if (socket) {
       // A stalled socket may deliver a late close or stale data after replacement.
       socket.onmessage = socket.onclose = null
@@ -818,7 +850,7 @@
         (location.protocol === 'https:' ? 'wss://' : 'ws://') +
           location.host +
           location.pathname +
-          '/ws?v=0.5.1'
+          '/ws?v=0.5.2&receipts=1'
       )
     } catch (e) {
       retryConnection()

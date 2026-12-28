@@ -5,8 +5,8 @@ import assert from 'node:assert/strict'
 import { fixture } from './fixture.mjs'
 import { hash } from '../dist/store.js'
 import { createLogger } from '../dist/log.js'
-async function connect(url, origin, headers = {}) {
-  const ws = new WebSocket(url.replace('http', 'ws') + '/ws', { origin, headers })
+async function connect(url, origin, headers = {}, query = '') {
+  const ws = new WebSocket(url.replace('http', 'ws') + '/ws' + query, { origin, headers })
   const queue = [],
     waiting = []
   ws.on('message', (raw) => {
@@ -42,6 +42,29 @@ test(
     for (const client of [first, second])
       assert.deepEqual(await client.read(), { type: 'heartbeat', seq: 2 })
     assert.deepEqual(await other.read(), { type: 'heartbeat', seq: 1 })
+    assert.equal(f.m.calls.length, 0)
+  }
+)
+test(
+  'receipts cannot carry actions, acknowledge unsent data or flood a socket',
+  { timeout: 5000 },
+  async (t) => {
+    const f = await fixture()
+    t.after(f.close)
+    for (const bad of [
+      { seq: 2 },
+      { seq: 1, action: 'turn_on', id: 'light.pendant' },
+      { seq: 1, beat: 1 },
+      { seq: '1' },
+      null
+    ]) {
+      const { ws, read } = await connect(f.viewer + '/d/living-room', f.viewer, {}, '?receipts=1')
+      assert.equal((await read()).receipts, true)
+      const closing = once(ws, 'close')
+      if (bad) ws.send(JSON.stringify({ type: 'receipt', ...bad }))
+      else for (let i = 0; i < 41; i++) ws.send(JSON.stringify({ type: 'receipt', seq: 1 }))
+      assert.equal((await closing)[0], 1008)
+    }
     assert.equal(f.m.calls.length, 0)
   }
 )

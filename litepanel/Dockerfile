@@ -19,6 +19,6 @@ COPY package.json ./
 EXPOSE 8080
 CMD ["node","dist/main.js"]
 ARG TARGETARCH
-ARG BUILD_VERSION=0.5.1
+ARG BUILD_VERSION=0.5.2
 LABEL io.hass.type="app" io.hass.version="${BUILD_VERSION}"
 COPY Apache-2.0.txt MDI-LICENSE.txt ./

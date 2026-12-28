@@ -6,6 +6,7 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
 import QR from 'qrcode'
 import { HA } from './ha.js'
+import { Delivery } from './delivery.js'
 import type { Logger } from './log.js'
 import { Store, validate, encode, decode, hash } from './store.js'
 import {
@@ -125,6 +126,7 @@ export function panel(ha: HA, opts: Options) {
     error: string
     alive: boolean
     seq: number
+    delivery?: Delivery
   }
   const clients = new Set<Client>(),
     index = new Map<string, Set<Client>>(),
@@ -136,6 +138,10 @@ export function panel(ha: HA, opts: Options) {
     if (c.ws.readyState !== WebSocket.OPEN) return
     if (c.ws.bufferedAmount > 1024 * 1024) return c.ws.terminate()
     c.ws.send(JSON.stringify(data))
+  }
+  function sendUpdate(c: Client, data: object) {
+    send(c, { ...data, seq: ++c.seq })
+    c.delivery?.track(c.seq)
   }
   function revoke(id: string) {
     for (const c of clients)
@@ -158,9 +164,9 @@ export function panel(ha: HA, opts: Options) {
           stateFor(d, id, ha.states.get(id) || { state: 'unavailable' })
         ])
       )
-    send(c, {
+    sendUpdate(c, {
       type: 'snapshot',
-      seq: ++c.seq,
+      receipts: c.delivery ? true : undefined,
       online: ha.online,
       entities,
       revision: store.rows.get(d.id)?.rev
@@ -169,7 +175,8 @@ export function panel(ha: HA, opts: Options) {
   ha.on('status', (ok) => {
     for (const c of clients)
       if (ok) snapshot(c)
-      else send(c, c.doc ? { type: 'offline', seq: ++c.seq } : { type: 'offline' })
+      else if (c.doc) sendUpdate(c, { type: 'offline' })
+      else send(c, { type: 'offline' })
   })
   ha.on('state', (id: string, s: State) => {
     if (admins.size) {
@@ -185,7 +192,7 @@ export function panel(ha: HA, opts: Options) {
         })
     }
     for (const c of index.get(id) || [])
-      if (c.doc) send(c, { type: 'state', seq: ++c.seq, id, ...stateFor(c.doc, id, s) })
+      if (c.doc) sendUpdate(c, { type: 'state', id, ...stateFor(c.doc, id, s) })
   })
   const heartbeat = setInterval(() => {
     for (const c of clients) {
@@ -195,14 +202,33 @@ export function panel(ha: HA, opts: Options) {
       } else {
         c.alive = false
         c.ws.ping()
-        // Native pongs can be handled while the page itself is suspended.
-        // Only number updates destined for this viewer, never global HA events.
-        if (c.doc) send(c, { type: 'heartbeat', seq: c.seq })
+        if (c.doc && !c.delivery) send(c, { type: 'heartbeat', seq: c.seq })
       }
     }
   }, 30000)
-  function connected(ws: WebSocket, ip: string, version: string, doc?: Dashboard) {
+  function connected(
+    ws: WebSocket,
+    ip: string,
+    version: string,
+    receipts: boolean,
+    doc?: Dashboard
+  ) {
     const c: Client = { ws, doc, ip, version, last: Date.now(), error: '', alive: true, seq: 0 }
+    const receiptRate = fixedWindow(40, 10000)
+    if (doc && receipts) {
+      c.delivery = new Delivery(
+        (beat) => send(c, { type: 'heartbeat', seq: c.seq, beat }),
+        () => {
+          if (ws.readyState !== WebSocket.OPEN || store.rows.get(doc.id)?.doc !== doc) return
+          opts.log?.debug('Viewer delivery behind, sending fresh snapshot')
+          snapshot(c)
+        },
+        () => {
+          opts.log?.debug('Viewer application heartbeat timed out')
+          ws.terminate()
+        }
+      )
+    }
     clients.add(c)
     opts.log?.debug(doc ? 'Viewer connected' : 'Editor connected')
     const ids = Object.keys(doc?.entities || {})
@@ -219,6 +245,7 @@ export function panel(ha: HA, opts: Options) {
       c.last = Date.now()
     })
     ws.on('close', () => {
+      c.delivery?.close()
       clients.delete(c)
       opts.log?.debug(doc ? 'Viewer disconnected' : 'Editor disconnected')
       admins.delete(c)
@@ -229,18 +256,23 @@ export function panel(ha: HA, opts: Options) {
       }
     })
     ws.on('message', async (raw, binary) => {
-      if (
-        !doc ||
-        binary ||
-        !messages(ip) ||
-        ws.readyState !== WebSocket.OPEN ||
-        store.rows.get(doc.id)?.doc !== doc
-      )
+      if (!doc || binary || ws.readyState !== WebSocket.OPEN || store.rows.get(doc.id)?.doc !== doc)
         return ws.close(1008)
+      let frame
+      try {
+        frame = JSON.parse(raw.toString())
+      } catch {
+        frame = null
+      }
       c.last = Date.now()
+      if (frame?.type === 'receipt') {
+        if (!receiptRate(ip) || !c.delivery?.accept(frame)) ws.close(1008)
+        return
+      }
+      if (!messages(ip)) return ws.close(1008)
       let requestId = 0
       try {
-        const msg = command.parse(JSON.parse(raw.toString()))
+        const msg = command.parse(frame)
         requestId = msg.requestId
         const action = service(doc, msg, ha.states.get(msg.id), ha.info.get(msg.id))
         await ha.call(action)
@@ -297,6 +329,7 @@ export function panel(ha: HA, opts: Options) {
               ip: c.ip,
               version: c.version,
               last: c.last,
+              delivery: c.delivery?.diagnostics(),
               error: c.error
             }))
         }
@@ -446,9 +479,11 @@ export function panel(ha: HA, opts: Options) {
             : !doc || !allowed(doc, ip) || !session(doc, req)
         )
           throw Error()
-        const version =
-          new URLSearchParams(req.url!.split('?')[1]).get('v')?.slice(0, 30) || 'unknown'
-        wss.handleUpgrade(req, socket, head, (ws) => connected(ws, ip, version, doc))
+        const query = new URLSearchParams(req.url!.split('?')[1])
+        const version = query.get('v')?.slice(0, 30) || 'unknown'
+        wss.handleUpgrade(req, socket, head, (ws) =>
+          connected(ws, ip, version, query.get('receipts') === '1', doc)
+        )
       } catch {
         socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
       }

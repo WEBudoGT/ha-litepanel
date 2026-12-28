@@ -21,14 +21,19 @@ try {
     for await (const buf of res) size += buf.length
     sizes[path] = size
   }
-  const socket = new WebSocket(f.viewer.replace('http', 'ws') + '/d/benchmark/ws', {
+  const socket = new WebSocket(f.viewer.replace('http', 'ws') + '/d/benchmark/ws?receipts=1', {
     origin: f.viewer
   })
   const [raw] = await once(socket, 'message')
+  const confirm = (frame) =>
+    socket.send(JSON.stringify({ type: 'receipt', seq: JSON.parse(frame).seq }))
+  assert.equal(JSON.parse(raw).receipts, true)
+  confirm(raw)
   assert.equal(Object.keys(JSON.parse(raw).entities).length, 30)
   sizes.snapshot = raw.length
   f.m.update('sensor.room_1', '25')
   const [event] = await once(socket, 'message')
+  confirm(event)
   const total = Object.values(sizes).reduce((a, b) => a + b)
   const start = process.cpuUsage(),
     t = performance.now()

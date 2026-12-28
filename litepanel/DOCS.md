@@ -192,14 +192,19 @@ battery temperature, memory pressure and sustained idle CPU on real hardware.
 * **Offline** — Check Diagnostics for HA activity and connection errors.
   Restarting Core causes a reconnect and fresh snapshot. Refresh an editor
   tab after restarting the app. No commands are queued for replay.
-* **Stale tablet display** — Reload each open viewer once after upgrading
-  to get the new viewer code. The viewer checks for missed state changes
-  on the next update or a 30-second heartbeat. It reconnects after 70
-  seconds without a heartbeat or snapshot, and immediately when the page
-  becomes visible or the browser reports that connectivity has returned.
-  The viewer keeps its current page and header while it reconnects. If the
-  tablet still shows old values, compare the entity state in Home Assistant
-  and check the app log for reconnects with debug logging enabled.
+* **Stale tablet display** — Reload open viewers once after upgrading.
+  In **Diagnostics**, find the tablet by address and check its version.
+  Tap **Refresh** for new readings. **Socket activity** includes automatic
+  browser replies. **Last processed update** advances when the page confirms
+  a new snapshot or change. It can stay old on a quiet dashboard. Check
+  **Last viewer heartbeat reply** for a fresh response every 10 seconds.
+  A small pending count is normal while the page batches confirmations.
+  If the page falls behind, the server sends it a fresh copy of the allowed
+  states from memory. The recovery counter resets on each new connection.
+  A silent viewer reconnects after 25 seconds plus retry delay. A sleeping
+  tablet may have to wake before it can reconnect. Returning to the page
+  or coming back online also refreshes state. The current page and header
+  are preserved. Enable debug logging to see recoveries and timeouts.
 * **No level update** or **No confirmation** — Check the physical device
   and its HA state. A service response can arrive before a device reports
   its new level. The viewer keeps the last reported state and accepts late
