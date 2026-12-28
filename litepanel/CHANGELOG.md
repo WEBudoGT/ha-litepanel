@@ -1,3 +1,9 @@
+# 0.5.1
+
+- Choose whether to show the vertical dimmer on each compact light card.
+- Check for missed dashboard updates every 30 seconds and recover silent connections.
+- Refresh device states on wake and network return while keeping the current page and header.
+
 # 0.5.0
 
 - Rename the active page directly from its tab in the editor.

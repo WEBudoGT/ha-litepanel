@@ -263,7 +263,7 @@
         name = c.name || id.split('.')[1].replace(/_/g, ' '),
         light = id.indexOf('light.') === 0,
         wide = light && c.w >= 2,
-        vertical = light && c.w === 1 && has('brightness'),
+        vertical = light && c.w === 1 && c.compact_dimmer !== false && has('brightness'),
         head = node('div', box, 'lp-head'),
         toggle,
         powerAction
@@ -424,7 +424,8 @@
           toggle.setAttribute('aria-label', 'Power for ' + name)
           toggle.title = on ? 'Switch off' : 'Switch on'
         }
-        if (range && (!adjusting || unavailable)) resetRange()
+        // A snapshot after sleep supersedes an interrupted drag.
+        if (range && (!adjusting || unavailable || s.type !== 'state')) resetRange()
         each(controls, function (o) {
           o.el.disabled =
             !!busy || unavailable || !send || (s.actions && s.actions.indexOf(o.key) === -1)
@@ -540,6 +541,9 @@
     currentPage = 0,
     gesture,
     socket,
+    sequence,
+    watchdog,
+    reconnectTimer,
     display,
     states = {},
     requests = {},
@@ -741,6 +745,14 @@
   function receive(event) {
     var m = JSON.parse(event.data),
       id
+    if (m.type === 'heartbeat') {
+      if (m.seq !== sequence) return retryConnection()
+      armWatchdog(70000)
+      return
+    }
+    if (m.type === 'state' || m.type === 'offline') {
+      if (sequence === null || m.seq !== sequence + 1) return retryConnection()
+    }
     if (m.type === 'snapshot') {
       if (m.revision !== d.revision) {
         stopped = true
@@ -750,6 +762,7 @@
       retry = 500
       health(m.online)
       for (id in m.entities) update(id, m.entities[id])
+      armWatchdog(70000)
     } else if (m.type === 'state') update(m.id, m)
     else if (m.type === 'ack') {
       var r = requests[m.requestId]
@@ -774,36 +787,73 @@
       stopped = true
       window.location.reload()
     } else if (m.type === 'offline') health(false)
+    if (m.seq !== undefined) sequence = m.seq
+  }
+  function armWatchdog(ms) {
+    clearTimeout(watchdog)
+    watchdog = setTimeout(retryConnection, ms)
+  }
+  function disconnect() {
+    clearTimeout(watchdog)
+    clearTimeout(reconnectTimer)
+    if (socket) {
+      // A stalled socket may deliver a late close or stale data after replacement.
+      socket.onmessage = socket.onclose = null
+      if (socket.readyState < 2) socket.close()
+      socket = null
+    }
+    health(false)
+  }
+  function retryConnection() {
+    disconnect()
+    if (stopped) return
+    reconnectTimer = setTimeout(connect, retry + Math.random() * 300)
+    retry = Math.min(30000, retry * 2)
   }
   function connect() {
-    socket = new WebSocket(
-      (location.protocol === 'https:' ? 'wss://' : 'ws://') +
-        location.host +
-        location.pathname +
-        '/ws?v=0.5.0'
-    )
+    if (stopped || socket) return
+    sequence = null
+    try {
+      socket = new WebSocket(
+        (location.protocol === 'https:' ? 'wss://' : 'ws://') +
+          location.host +
+          location.pathname +
+          '/ws?v=0.5.1'
+      )
+    } catch (e) {
+      retryConnection()
+      return
+    }
+    armWatchdog(20000)
     socket.onmessage = receive
     socket.onclose = function (e) {
-      health(false)
-      if (!stopped && e.code === 4003) {
+      if (e.code === 4003) {
         stopped = true
         window.location.reload()
-      }
-      if (!stopped) {
-        setTimeout(connect, retry + Math.random() * 300)
-        retry = Math.min(30000, retry * 2)
-      }
+      } else retryConnection()
     }
   }
+  function resume() {
+    if (!display || stopped) return
+    disconnect()
+    connect()
+  }
+  window.addEventListener('online', resume)
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) resume()
+  })
   window.addEventListener('load', function () {
     page(0)
     connect()
   })
   window.addEventListener('pagehide', function () {
     stopped = true
-    if (socket) socket.close()
+    disconnect()
   })
   window.addEventListener('pageshow', function (e) {
-    if (e.persisted) window.location.reload()
+    if (e.persisted) {
+      stopped = false
+      connect()
+    }
   })
 })(window, document)

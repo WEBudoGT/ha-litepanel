@@ -16,7 +16,10 @@ dashboard.pages[1].cards.push(
 dashboard.entities['light.read_only'] = { actions: [] }
 dashboard.pages.push({
   name: 'More',
-  cards: [{ type: 'navigation', page: 1, x: 1, y: 1, w: 2, h: 1, name: 'Back to music' }]
+  cards: [
+    { type: 'navigation', page: 1, x: 1, y: 1, w: 2, h: 1, name: 'Back to music' },
+    { type: 'light', x: 0, y: 0, w: 1, h: 1, entity: 'light.pendant', compact_dimmer: false }
+  ]
 })
 f.app.store.save(dashboard, livingRoom.doc.id, livingRoom.rev)
 try {
@@ -143,6 +146,80 @@ try {
   assert.equal(await range.inputValue(), '95')
   lamp.fail = false
   await range.waitFor()
+  // A second device can stop delivering data to JS while native pongs still work.
+  const tablet = await context.newPage()
+  await tablet.clock.install()
+  await tablet.addInitScript(() => {
+    window.connections = 0
+    window.WebSocket = class extends WebSocket {
+      constructor(url) {
+        super(url)
+        window.connections++
+        this.addEventListener('message', (event) => {
+          const frame = JSON.parse(event.data)
+          if (window.dropOne && frame.type === 'state') {
+            window.dropOne = false
+            event.stopImmediatePropagation()
+          } else if (window.stall) event.stopImmediatePropagation()
+        })
+      }
+    }
+  })
+  await tablet.goto(f.viewer + '/d/living-room')
+  await tablet.locator('#connection.online').waitFor()
+  await tablet.getByRole('button', { name: 'Music' }).click()
+  await tablet.getByRole('button', { name: 'Hide header' }).click()
+  const mirrored = tablet.locator('.lp-side-dimmer')
+  await setLevel(153)
+  await mirrored.getByText('60%').waitFor()
+  assert.equal(await tablet.evaluate(() => window.connections), 1)
+  // Drop just the last state. The next heartbeat must detect the missing update.
+  await tablet.evaluate(() => {
+    window.dropOne = true
+  })
+  await setLevel(204)
+  await mirrored.getByText('80%').waitFor({ timeout: 36000 })
+  assert.equal(await tablet.evaluate(() => window.connections), 2)
+  // Lose all data, including heartbeats, without closing the socket.
+  await tablet.evaluate(() => {
+    window.stall = true
+  })
+  await setLevel(102)
+  await pendant.getByText('40%').waitFor()
+  await tablet.clock.fastForward(71000)
+  await tablet.locator('#connection').filter({ hasText: 'Offline' }).waitFor({ state: 'attached' })
+  await tablet.evaluate(() => {
+    window.stall = false
+  })
+  await mirrored.getByText('40%').waitFor()
+  assert.equal(await tablet.evaluate(() => window.connections), 3)
+  // Waking the page should refresh state without waiting for the timeout.
+  await tablet.evaluate(() => {
+    const slider = document.querySelector('.lp-side-dimmer input')
+    slider.value = 1
+    slider.dispatchEvent(new Event('input'))
+    window.stall = true
+  })
+  await setLevel(51)
+  await pendant.getByText('20%').waitFor()
+  await tablet.evaluate(() => {
+    window.stall = false
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await mirrored.getByText('20%').waitFor()
+  assert.equal(await tablet.evaluate(() => window.connections), 4)
+  // A network return also replaces a silent connection without reloading.
+  await tablet.evaluate(() => window.dispatchEvent(new Event('online')))
+  await tablet.locator('#connection.online').waitFor({ state: 'attached' })
+  assert.equal(await tablet.evaluate(() => window.connections), 5)
+  assert.equal(await tablet.locator('#bar').isVisible(), false)
+  assert.equal(
+    await tablet.locator('.lp-page-strip').getAttribute('aria-label'),
+    'Page 2 of 3, Music'
+  )
+  await tablet.close()
+  await setLevel(95)
+  await pendant.getByText('37%').waitFor()
   f.m.update('sensor.humidity', '42')
   await view.getByText('42%').waitFor()
   for (const s of f.m.server.clients) s.terminate()
@@ -221,7 +298,10 @@ try {
   assert.equal(f.m.calls.at(-1).target.entity_id, 'light.pendant')
   await swipe(900, 100, -220, 0)
   assert.equal(await segments.nth(2).getAttribute('class'), 'current')
+  await view.locator('.lp-compact .lp-power').waitFor()
+  assert.equal(await view.locator('.lp-compact input').count(), 0)
   await view.getByRole('button', { name: 'Back to music' }).tap()
+  await vertical.waitFor()
   assert.equal(await segments.nth(1).getAttribute('class'), 'current')
   await player.getByRole('button', { name: 'Play for Estudio' }).tap()
   await player.getByText('playing', { exact: true }).waitFor()
@@ -324,8 +404,19 @@ try {
     .dragTo(editor.locator('#canvas'), { targetPosition: { x: 50, y: 40 } })
   await editor.locator('#canvas .lp-frame').waitFor()
   assert.equal(await editor.getByLabel('Card size').inputValue(), '2x1')
+  const showDimmer = editor.getByLabel('Show vertical dimmer')
+  assert.equal(await showDimmer.count(), 0)
   await editor.getByLabel('Card size').selectOption('1x1')
   await editor.locator('#canvas .lp-compact').waitFor()
+  assert.ok(await showDimmer.isChecked())
+  await editor.getByLabel('Brightness', { exact: true }).check()
+  await editor.locator('#canvas .lp-side-dimmer').waitFor()
+  await showDimmer.uncheck()
+  assert.equal(await editor.locator('#canvas .lp-side-dimmer').count(), 0)
+  await editor.getByLabel('Card size').selectOption('2x1')
+  await editor.locator('#canvas .lp-wide .lp-rail').waitFor()
+  await editor.getByLabel('Card size').selectOption('1x1')
+  assert.equal(await showDimmer.isChecked(), false)
   await editor.getByText('Turn on', { exact: true }).last().click()
   await editor.click('#undo')
   await editor.click('#redo')
@@ -343,11 +434,13 @@ try {
   assert.equal(f.app.store.rows.get('my-home').doc.theme, 'sage')
   assert.equal(f.app.store.rows.get('my-home').doc.pages[0].name, 'Salon')
   assert.equal(f.app.store.rows.get('my-home').doc.pages[0].cards[0].type, 'light')
+  assert.equal(f.app.store.rows.get('my-home').doc.pages[0].cards[0].compact_dimmer, false)
   assert.equal(f.app.store.rows.get('my-home').doc.pages[0].cards[1].type, 'media_player')
   assert.deepEqual(f.app.store.rows.get('my-home').doc.entities['media_player.estudio'].actions, [
     'media_play'
   ])
   assert.deepEqual(f.app.store.rows.get('my-home').doc.entities['light.pendant'].actions, [
+    'brightness',
     'turn_on'
   ])
   await editor.click('#manage')
@@ -417,7 +510,7 @@ try {
   assert.deepEqual(external, [])
   assert.deepEqual(errors, [])
   console.log(
-    'Browser passed: offline-only assets, preview, QR, drag, undo, save, state confirmation, rejection, HA and viewer reconnects'
+    'Browser passed: local assets, editor, dimmer settings, multi-viewer sync, missed updates, silent socket recovery, wake, reconnects and controls'
   )
 } finally {
   await browser.close()

@@ -124,6 +124,7 @@ export function panel(ha: HA, opts: Options) {
     version: string
     error: string
     alive: boolean
+    seq: number
   }
   const clients = new Set<Client>(),
     index = new Map<string, Set<Client>>(),
@@ -157,12 +158,18 @@ export function panel(ha: HA, opts: Options) {
           stateFor(d, id, ha.states.get(id) || { state: 'unavailable' })
         ])
       )
-    send(c, { type: 'snapshot', online: ha.online, entities, revision: store.rows.get(d.id)?.rev })
+    send(c, {
+      type: 'snapshot',
+      seq: ++c.seq,
+      online: ha.online,
+      entities,
+      revision: store.rows.get(d.id)?.rev
+    })
   }
   ha.on('status', (ok) => {
     for (const c of clients)
       if (ok) snapshot(c)
-      else send(c, { type: 'offline' })
+      else send(c, c.doc ? { type: 'offline', seq: ++c.seq } : { type: 'offline' })
   })
   ha.on('state', (id: string, s: State) => {
     if (admins.size) {
@@ -178,19 +185,24 @@ export function panel(ha: HA, opts: Options) {
         })
     }
     for (const c of index.get(id) || [])
-      if (c.doc) send(c, { type: 'state', id, ...stateFor(c.doc, id, s) })
+      if (c.doc) send(c, { type: 'state', seq: ++c.seq, id, ...stateFor(c.doc, id, s) })
   })
   const heartbeat = setInterval(() => {
     for (const c of clients) {
-      if (!c.alive) c.ws.terminate()
-      else {
+      if (!c.alive) {
+        opts.log?.debug('WebSocket heartbeat timed out')
+        c.ws.terminate()
+      } else {
         c.alive = false
         c.ws.ping()
+        // Native pongs can be handled while the page itself is suspended.
+        // Only number updates destined for this viewer, never global HA events.
+        if (c.doc) send(c, { type: 'heartbeat', seq: c.seq })
       }
     }
   }, 30000)
   function connected(ws: WebSocket, ip: string, version: string, doc?: Dashboard) {
-    const c: Client = { ws, doc, ip, version, last: Date.now(), error: '', alive: true }
+    const c: Client = { ws, doc, ip, version, last: Date.now(), error: '', alive: true, seq: 0 }
     clients.add(c)
     opts.log?.debug(doc ? 'Viewer connected' : 'Editor connected')
     const ids = Object.keys(doc?.entities || {})

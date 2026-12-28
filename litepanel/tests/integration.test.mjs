@@ -20,6 +20,31 @@ async function connect(url, origin, headers = {}) {
     read: () => (queue.length ? queue.shift() : new Promise((resolve) => waiting.push(resolve)))
   }
 }
+test(
+  'heartbeats report only the updates authorized for each viewer',
+  { timeout: 5000 },
+  async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval'] })
+    const f = await fixture()
+    t.after(f.close)
+    const first = await connect(f.viewer + '/d/living-room', f.viewer)
+    const second = await connect(f.viewer + '/d/living-room', f.viewer)
+    const other = await connect(f.viewer + '/d/benchmark', f.viewer)
+    for (const client of [first, second, other]) assert.equal((await client.read()).seq, 1)
+    f.m.update('light.pendant', 'on', { brightness: 25 })
+    for (const client of [first, second]) {
+      const state = await client.read()
+      assert.equal(state.type, 'state')
+      assert.equal(state.seq, 2)
+      assert.equal(state.brightness, 25)
+    }
+    t.mock.timers.tick(30000)
+    for (const client of [first, second])
+      assert.deepEqual(await client.read(), { type: 'heartbeat', seq: 2 })
+    assert.deepEqual(await other.read(), { type: 'heartbeat', seq: 1 })
+    assert.equal(f.m.calls.length, 0)
+  }
+)
 test('media capabilities narrow grants on the live socket and never relay arbitrary media', async (t) => {
   const f = await fixture()
   t.after(f.close)

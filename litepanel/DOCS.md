@@ -76,6 +76,13 @@ Saved layouts keep their dimensions. Light and Brightness cards use the
 compact layout at one column and the wide layout at two or more.
 Changing the size preserves all grants.
 
+To keep a compact light as a simple toggle, select it in the editor,
+open **Card** and clear **Show vertical dimmer**. Choose **Review & save**
+to persist the change. The setting defaults to on and affects only that
+card. Other cards for the same light and the wide slider keep working.
+In YAML use `compact_dimmer: false`. Remove the **Brightness** permission
+under **Access** to block brightness commands across the entire dashboard.
+
 ## Media players
 
 Add a `media_player` entity and grant the individual actions you want
@@ -185,6 +192,14 @@ battery temperature, memory pressure and sustained idle CPU on real hardware.
 * **Offline** — Check Diagnostics for HA activity and connection errors.
   Restarting Core causes a reconnect and fresh snapshot. Refresh an editor
   tab after restarting the app. No commands are queued for replay.
+* **Stale tablet display** — Reload each open viewer once after upgrading
+  to get the new viewer code. The viewer checks for missed state changes
+  on the next update or a 30-second heartbeat. It reconnects after 70
+  seconds without a heartbeat or snapshot, and immediately when the page
+  becomes visible or the browser reports that connectivity has returned.
+  The viewer keeps its current page and header while it reconnects. If the
+  tablet still shows old values, compare the entity state in Home Assistant
+  and check the app log for reconnects with debug logging enabled.
 * **No level update** or **No confirmation** — Check the physical device
   and its HA state. A service response can arrive before a device reports
   its new level. The viewer keeps the last reported state and accepts late

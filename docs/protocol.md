@@ -1,7 +1,7 @@
 # WebSocket protocol v1
 
 Load `GET /d/<slug>` over HTTP or HTTPS, then open the same origin at
-`/d/<slug>/ws?v=0.5.0` using ws or wss. The optional v field identifies
+`/d/<slug>/ws?v=0.5.1` using ws or wss. The optional v field identifies
 the client in Diagnostics. Supply the browser Origin. Both requests check
 the enabled dashboard, IP/CIDR and optional device cookie. No token or
 credential belongs in the URL. Messages are UTF-8 JSON objects.
@@ -9,10 +9,11 @@ credential belongs in the URL. Messages are UTF-8 JSON objects.
 ## Server messages
 
 ```json
-{"type":"snapshot","online":true,"revision":"f07452","entities":{"light.pendant":{"state":"on","brightness":170,"dimmable":true,"actions":["brightness"]}}}
-{"type":"state","id":"light.pendant","state":"on","brightness":150,"dimmable":true,"actions":["brightness"]}
+{"type":"snapshot","seq":1,"online":true,"revision":"f07452","entities":{"light.pendant":{"state":"on","brightness":170,"dimmable":true,"actions":["brightness"]}}}
+{"type":"state","seq":2,"id":"light.pendant","state":"on","brightness":150,"dimmable":true,"actions":["brightness"]}
 {"type":"ack","requestId":3,"ok":true}
-{"type":"offline"}
+{"type":"heartbeat","seq":2}
+{"type":"offline","seq":3}
 {"type":"changed"}
 ```
 
@@ -22,6 +23,20 @@ known. A revision mismatch reloads the page. A changed frame precedes
 close code 4003 for a save, deletion, rename or permission change. The
 server rechecks identity on reconnect. A read-only entity has no actions.
 Restricted states withhold the underlying value.
+
+Each viewer connection has its own sequence counter. Snapshots, state
+updates and offline notifications advance it. Unrelated entities and
+acknowledgements do not. A snapshot establishes a new baseline. Every
+30 seconds the server sends a small heartbeat with the latest sequence
+alongside its native WebSocket ping. The viewer sends no heartbeat reply
+and makes no periodic state requests.
+
+On a sequence gap, a heartbeat mismatch, or 70 seconds without a heartbeat
+or snapshot, the viewer abandons the socket and reconnects with backoff.
+The first snapshot on a connection has a 20-second deadline. Returning to
+the foreground or coming back online also opens a fresh connection. The
+normal authorization and snapshot path restores the current page from
+the server's state cache. The viewer never resends commands on recovery.
 
 Projection fields are state, unit and supported_features when present,
 with domain-specific brightness, dimmable, percentage, temperature,

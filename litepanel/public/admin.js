@@ -1002,12 +1002,14 @@ function inspect() {
         },
         presets
       )
-      hint(
-        p,
-        media
-          ? 'Use 2 × 2 for track details.'
-          : 'Grant Brightness to show a vertical dimmer on compact lights or a horizontal one on wide lights.'
-      )
+      if (media) hint(p, 'Use 2 × 2 for track details.')
+      else if (c.w === 1) {
+        prop(p, c, 'compact_dimmer', 'Show vertical dimmer', 'checkbox', true)
+        hint(
+          p,
+          'Applies to this card only. Requires a dimmable light and the Brightness permission.'
+        )
+      } else hint(p, 'Grant Brightness to show the horizontal dimmer on a dimmable light.')
     }
     if (many.includes(c.type)) {
       for (const [i, id] of c.items.entries())

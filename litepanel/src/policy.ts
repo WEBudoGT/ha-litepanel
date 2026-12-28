@@ -145,6 +145,7 @@ const card = z.strictObject({
   text: z.string().max(1024).optional(),
   page: int(0, 19).optional(),
   hour12: z.boolean().optional(),
+  compact_dimmer: z.boolean().optional(),
   precision: int(0, 4).optional(),
   unit: z.string().max(20).optional()
 })
