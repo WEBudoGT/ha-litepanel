@@ -57,13 +57,38 @@ The editor and preview work while the direct viewer is disabled.
    devices and network grants. Select **Save dashboard** to persist.
    Changes disconnect affected viewers immediately. Save before leaving.
 
-## Use the light controls
+## Lights
 
-Tap the bulb to switch a light on or off. The icon uses the active color
-when the light is on. Tap the brightness icon on the right to open or
-close the dimmer. Drag the slider to preview a level and release to send
-one request. The card then shows the level reported by Home Assistant.
-The fan and switch icons also control power. Read-only icons display state.
+Select a light, then choose **Card → Card size**. A compact **1 × 1** light
+has a power icon and a name. Tap the bulb to switch power. A filled bulb
+with rays indicates an active light. The outline indicates an inactive
+light. Read-only icons display state. The fan and switch icons also control power.
+
+Choose **Wide · 2 × 1** and grant **Brightness** for an always-visible
+slider on a dimmable light. Drag to preview the percentage and release
+to send one request. The card then shows the level reported by Home
+Assistant. A drag on the slider stays on the current page.
+
+Saved layouts keep their dimensions. Light and Brightness cards use the
+compact layout at one column and the wide layout at two or more. Widen
+an existing one-column light to restore access to its slider. The size
+does not change any grants.
+
+## Media players
+
+Add a `media_player` entity and grant the individual actions you want
+under **Card** or **Access**. The **1 × 1** remote has previous, play/pause,
+next, volume down, mute and volume up. Grant both **Media play** and
+**Media pause** for a two-way playback button. A switch that powers
+speakers can only control power.
+
+Select **Large · 2 × 2** to add the player name, playback state, title,
+artist, album, volume and progress. Custom sizes show details when both
+dimensions are at least two cells. Progress reflects the most recent
+position and duration sent by Home Assistant. Some integrations omit these
+fields or send them only when playback changes. The viewer does not
+stream media, fetch artwork or poll the player. Unsupported or ungranted
+actions are disabled. Mute requires a known mute state.
 
 ## Authorize a tablet
 

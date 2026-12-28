@@ -5,7 +5,7 @@ Design dashboards in a modern browser, then give the tablet one URL and a
 small, explicit set of permissions. The viewer uses vanilla ES5, local SVGs
 and one WebSocket. Home Assistant credentials stay on the server.
 
-![Living room dashboard with climate, lights and fan](docs/viewer.png)
+![Living room dashboard with climate, lights, media controls and fan](docs/viewer.png)
 
 ## Try it without Home Assistant
 

@@ -15,6 +15,15 @@ export function project(entity: any): State {
   }
   for (const k of [...(keys[domain] || []), 'supported_features'])
     if (Number.isFinite(a[k])) s[k] = a[k]
+  if (domain === 'media_player') {
+    if (typeof a.is_volume_muted === 'boolean') s.is_volume_muted = a.is_volume_muted
+    if (Number.isFinite(a.volume_level) && a.volume_level >= 0 && a.volume_level <= 1)
+      s.volume_level = a.volume_level
+    for (const k of ['media_title', 'media_artist', 'media_album_name'])
+      if (typeof a[k] === 'string') s[k] = a[k].slice(0, 160)
+    for (const k of ['media_duration', 'media_position'])
+      if (Number.isFinite(a[k]) && a[k] >= 0) s[k] = Math.floor(a[k])
+  }
   if (domain === 'light')
     s.dimmable = Array.isArray(a.supported_color_modes)
       ? a.supported_color_modes.some((v: string) => !['unknown', 'onoff'].includes(v))

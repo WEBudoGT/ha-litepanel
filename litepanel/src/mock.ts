@@ -17,6 +17,18 @@ export function mock(port = 0, host = '127.0.0.1') {
     secret: 'never-send'
   })
   add('light.corner', 'off', { supported_color_modes: ['onoff'] })
+  add('light.read_only', 'off', { supported_color_modes: ['onoff'] })
+  add('media_player.estudio', 'playing', {
+    supported_features: 16384 | 1 | 16 | 32 | 1024 | 8,
+    volume_level: 0.35,
+    is_volume_muted: false,
+    media_title: 'Luz de tarde',
+    media_artist: 'Río Claro',
+    media_album_name: 'Horizonte',
+    media_position: 76,
+    media_duration: 223,
+    media_content_id: 'never-send'
+  })
   add('switch.coffee', 'off')
   add('fan.ceiling', 'on', { supported_features: 49, percentage: 50 })
   add('climate.hall', 'heat', {
@@ -93,7 +105,18 @@ export function mock(port = 0, host = '127.0.0.1') {
           if (!item || item.fail) return reply(null, false)
           reply()
           if (item.silent) return
+          if (service === 'volume_up' || service === 'volume_down') {
+            const level = item.attributes.volume_level + (service === 'volume_up' ? 0.05 : -0.05)
+            return update(key, item.state, { volume_level: Math.max(0, Math.min(1, level)) })
+          }
+          if (service === 'media_next_track' || service === 'media_previous_track')
+            return update(key, 'playing', {
+              media_title: service === 'media_next_track' ? 'Niebla azul' : 'Luz de tarde',
+              media_position: 0
+            })
           const statesByService: Record<string, string> = {
+            media_play: 'playing',
+            media_pause: 'paused',
             turn_on: 'on',
             turn_off: 'off',
             open_cover: 'open',

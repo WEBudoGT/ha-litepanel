@@ -424,6 +424,7 @@ function auto(id) {
   const domain = id.split('.')[0]
   return [
     'light',
+    'media_player',
     'switch',
     'sensor',
     'climate',
@@ -438,8 +439,9 @@ function auto(id) {
 }
 function add(type, id, x, y) {
   const g = d.grid,
-    w = Math.min(2, g.cols),
-    h = Math.min(['brightness', 'climate', 'fan', 'light', 'cover'].includes(type) ? 2 : 1, g.rows)
+    compact = type === 'media_player' || (type === 'light' && !catalog[id]?.dimmable),
+    w = Math.min(compact ? 1 : 2, g.cols),
+    h = Math.min(['climate', 'fan', 'cover'].includes(type) ? 2 : 1, g.rows)
   const c = { type, w, h, x: 0, y: 0 }
   if (many.includes(type)) c.items = id ? [id] : []
   else if (!fixed.includes(type) && id) c.entity = id
@@ -753,7 +755,7 @@ function inspect() {
           $('title').textContent = d.name + ' *'
           $('undo').disabled = false
           $('redo').disabled = true
-          if (key === 'cols' || key === 'rows') inspect()
+          if (['cols', 'rows', 'w', 'h'].includes(key)) inspect()
         } else change(edit)
       },
       type
@@ -764,7 +766,7 @@ function inspect() {
     c = cards()[selected],
     s = d.style
   const choices = [...new Set([...Object.keys(catalog), ...Object.keys(d.entities)])].sort()
-  const choose = (parent, label, id, fn) =>
+  const choose = (parent, label, id, fn, options = choices) =>
     field(
       parent,
       label,
@@ -775,7 +777,7 @@ function inspect() {
           grant(v)
           clean()
         }),
-      [['', 'None'], ...choices]
+      [['', 'None'], ...options]
     )
   function permissions(id) {
     const r = d.entities[id],
@@ -920,6 +922,37 @@ function inspect() {
   } else if (mode === 'card') {
     if (!c) return hint(p, 'Select a card to adjust its appearance and controls.')
     el(p, 'h2', prettify(c.type))
+    const media = c.type === 'media_player'
+    const light = c.type === 'light' || c.type === 'brightness'
+    if (media || light) {
+      const presets = [
+        ['1x1', 'Compact · 1 × 1'],
+        media ? ['2x2', 'Large · 2 × 2'] : ['2x1', 'Wide · 2 × 1']
+      ]
+      const size = c.w + 'x' + c.h
+      if (!presets.some(([key]) => key === size))
+        presets.unshift([size, 'Custom · ' + c.w + ' × ' + c.h])
+      const layout = field(
+        p,
+        'Card size',
+        size,
+        (v) => {
+          const [w, h] = v.split('x').map(Number)
+          if (c.x + w > g.cols || c.y + h > g.rows) {
+            layout.value = size
+            return notify('Move the card to make room for this size.')
+          }
+          change(() => Object.assign(c, { w, h }))
+        },
+        presets
+      )
+      hint(
+        p,
+        media
+          ? 'Use 2 × 2 for track details.'
+          : 'Use two columns and grant Brightness for the dimmer.'
+      )
+    }
     if (many.includes(c.type)) {
       for (const [i, id] of c.items.entries())
         choose(p, 'Member ' + (i + 1), id, (v) => {
@@ -930,10 +963,20 @@ function inspect() {
         if (v) c.items.push(v)
       })
     } else if (!fixed.includes(c.type))
-      choose(p, 'Entity', c.entity, (v) => {
-        if (v) c.entity = v
-        else delete c.entity
-      })
+      choose(
+        p,
+        'Entity',
+        c.entity,
+        (v) => {
+          if (v) c.entity = v
+          else delete c.entity
+        },
+        media || light
+          ? choices.filter(
+              (id) => id === c.entity || id.startsWith(media ? 'media_player.' : 'light.')
+            )
+          : choices
+      )
     if (!['divider', 'text', 'heading'].includes(c.type))
       prop(p, c, 'name', 'Display name', 'text', '', true)
     if (['heading', 'text'].includes(c.type)) prop(p, c, 'text', 'Text', 'textarea')
@@ -946,8 +989,9 @@ function inspect() {
         d.pages.map((v, i) => [String(i), v.name])
       )
     if (c.type === 'clock') prop(p, c, 'hour12', '12 hour time', 'checkbox')
-    if (c.entity) {
+    if (c.entity && (!media || (c.w >= 2 && c.h >= 2)))
       prop(p, c, 'icon', 'Icon', [['', 'Automatic'], ...config.icons], '', true)
+    if (c.entity && !media && !light) {
       prop(p, c, 'unit', 'Unit override', 'text', '', true)
       field(
         p,
@@ -1079,7 +1123,6 @@ function connect() {
     if (m.type === 'state') {
       const before = catalog[m.id]
       const s = (catalog[m.id] = {
-        ...before,
         ...m,
         domain: m.id.split('.')[0],
         availability: ['unknown', 'unavailable'].includes(m.state) ? m.state : 'Available'

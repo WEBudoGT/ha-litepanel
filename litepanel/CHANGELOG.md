@@ -1,3 +1,10 @@
+# 0.4.0
+
+- Choose a compact 1×1 light or a wide 2×1 light with a permanent dimmer.
+- Read power from the bulb icon and adjust brightness with a larger borderless slider.
+- Add a 1×1 media remote or a 2×2 player with track, progress and volume details.
+- Grant individual playback and volume actions in the editor.
+
 # 0.3.0
 
 - Tap a device icon to switch power and the brightness icon to open a light's dimmer.

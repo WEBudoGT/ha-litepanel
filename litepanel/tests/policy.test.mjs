@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mock } from '../dist/mock.js'
 import { HA, project } from '../dist/ha.js'
-import { includes, peer, allowed, command, service } from '../dist/policy.js'
+import { includes, peer, allowed, command, service, available } from '../dist/policy.js'
 test('IP chains and default deny', () => {
   assert.ok(includes('::ffff:10.0.1.2', '10.0.1.0/24'))
   assert.ok(includes('2001:db8::123', '2001:db8::/32'))
@@ -25,6 +25,66 @@ test('only supported bounded actions, no raw attributes', () => {
   assert.throws(() => service(d, m, s, { platform: 'template' }))
   assert.throws(() => command.parse({ ...m, target: 'all' }))
   assert.throws(() => command.parse({ ...m, value: '100' }))
+})
+test('media projection limits text and drops content IDs, artwork and invalid readings', () => {
+  const state = project({
+    entity_id: 'media_player.desk',
+    state: 'playing',
+    attributes: {
+      media_title: 'x'.repeat(200),
+      media_artist: 'Artist',
+      media_album_name: 'Album',
+      media_duration: 72.5,
+      media_position: -1,
+      volume_level: 1.2,
+      is_volume_muted: 'false',
+      entity_picture: '/private',
+      media_content_id: 'secret',
+      source_list: ['secret']
+    }
+  })
+  assert.deepEqual(state, {
+    state: 'playing',
+    media_title: 'x'.repeat(160),
+    media_artist: 'Artist',
+    media_album_name: 'Album',
+    media_duration: 72
+  })
+})
+test('media commands require a grant and current HA feature, with server-derived mute state', () => {
+  const id = 'media_player.desk',
+    meta = { platform: 'test' }
+  const check = (action, features, grants = [action], extra = {}, value) =>
+    service(
+      { entities: { [id]: { actions: grants } } },
+      { id, action, value },
+      { state: 'playing', supported_features: features, ...extra },
+      meta
+    )
+  assert.deepEqual(available(id, { state: 'on', supported_features: 4 }), [
+    'volume_down',
+    'volume_up'
+  ])
+  for (const [action, bit] of Object.entries({
+    media_play: 16384,
+    media_pause: 1,
+    media_previous_track: 16,
+    media_next_track: 32,
+    volume_down: 1024,
+    volume_up: 1024,
+    volume_mute: 8
+  })) {
+    const extra = { is_volume_muted: false }
+    assert.equal(check(action, bit, undefined, extra).service, action)
+    assert.throws(() => check(action, 0, undefined, extra))
+    assert.throws(() => check(action, bit, [], extra))
+    assert.throws(() => check(action, bit, undefined, extra, 1))
+  }
+  assert.throws(() => check('play_media', 512))
+  assert.throws(() => check('volume_mute', 8))
+  assert.deepEqual(check('volume_mute', 8, undefined, { is_volume_muted: true }).service_data, {
+    is_volume_muted: false
+  })
 })
 test('HA reconnect restores subscription and snapshot', { timeout: 5000 }, async (t) => {
   const m = mock()

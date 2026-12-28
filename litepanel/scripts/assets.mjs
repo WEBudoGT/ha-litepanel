@@ -4,6 +4,16 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import mdi from '@mdi/js'
 const names = {
   light: 'LightbulbOutline',
+  'light-on': 'LightbulbOn',
+  media_player: 'Speaker',
+  previous: 'SkipPrevious',
+  next: 'SkipNext',
+  play: 'Play',
+  pause: 'Pause',
+  'volume-down': 'Minus',
+  'volume-up': 'Plus',
+  volume: 'VolumeHigh',
+  muted: 'VolumeOff',
   brightness: 'Brightness6',
   fan: 'Fan',
   sensor: 'ChartLine',

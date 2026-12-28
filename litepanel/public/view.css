@@ -198,24 +198,20 @@ body.viewer {
 .lp .lp-name {
   flex: 1;
 }
-.lp .lp-power,
-.lp .lp-dimmer {
+.lp .lp-power {
   flex: 0 0 auto;
   padding: 0;
   width: 2.8em;
   height: 2.8em;
   font-size: inherit;
   border-radius: 50%;
-}
-.lp .lp-power {
   margin-right: 0.75em;
   background: var(--inactive);
 }
 .lp .lp-power[aria-pressed='true'] {
   background: var(--active);
 }
-.lp .lp-power .lp-icon,
-.lp .lp-dimmer img {
+.lp .lp-power .lp-icon {
   width: 58%;
   height: 58%;
   display: block;
@@ -223,17 +219,7 @@ body.viewer {
   padding: 0;
   background: transparent;
 }
-.lp .lp-dimmer {
-  margin-left: 0.55em;
-  background: var(--accent);
-}
-.lp .lp-dimmer[aria-expanded='true'] {
-  background: var(--active);
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.lp .lp-power:focus,
-.lp .lp-dimmer:focus {
+.lp .lp-power:focus {
   outline: 2px solid var(--text);
   outline-offset: 2px;
 }
@@ -513,4 +499,243 @@ body.viewer {
   border: 2px solid var(--card);
   border-radius: 50%;
   background: currentColor;
+}
+
+/* Keep the name out of the power button's touch target. */
+.lp .lp-light {
+  padding: 0.45em 0.8em;
+}
+.lp .lp-light .lp-power,
+.lp .lp-player button {
+  -webkit-tap-highlight-color: transparent;
+}
+.lp .lp-light .lp-head {
+  color: var(--text);
+  font-size: inherit;
+  font-weight: bold;
+}
+.lp .lp-light .lp-name,
+.lp .lp-player .lp-name,
+.lp-track-info > * {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lp .lp-compact .lp-head {
+  flex-direction: column;
+}
+.lp .lp-compact .lp-name {
+  flex: none;
+  max-width: 100%;
+  margin-top: 0.55em;
+}
+.lp .lp-light .lp-head > .lp-icon,
+.lp .lp-light .lp-power {
+  width: 2.7em;
+  height: 2.7em;
+  margin-right: 0.7em;
+  background: var(--inactive);
+}
+.lp .lp-light .lp-head > .lp-icon {
+  padding: 0.56em;
+}
+.lp .lp-compact .lp-head > .lp-icon,
+.lp .lp-compact .lp-power {
+  width: 3.1em;
+  height: 3.1em;
+  margin: 0;
+}
+.lp .lp-light.is-on .lp-head > .lp-icon,
+.lp .lp-light.is-on .lp-power {
+  background: var(--active);
+}
+.lp .lp-light .lp-power .lp-icon {
+  background: transparent;
+}
+.lp-level {
+  color: var(--active);
+  font-size: 1.1em;
+  margin-left: 0.4em;
+}
+.lp.daylight .lp-level,
+.lp.ink .lp-level,
+.lp.bauhaus .lp-level,
+.lp.soft .lp-level,
+.lp.sage .lp-level {
+  color: var(--text);
+}
+.lp-level:empty {
+  display: none;
+}
+/* The native range handles touch and keyboard input. Paint a separate
+   rail so old Android themes cannot draw their own borders or tracks. */
+.lp .lp-rail {
+  position: relative;
+  height: 48px;
+  min-width: 68px;
+  padding: 0 15px;
+  color: var(--inactive);
+}
+.lp .lp-rail input[type='range'] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  z-index: 1;
+  padding: 0;
+  border: 0;
+}
+.lp .lp-rail input::-moz-range-thumb {
+  width: 30px;
+  height: 30px;
+  border: 0;
+}
+.lp .lp-rail input::-webkit-slider-thumb {
+  width: 30px;
+  height: 30px;
+  margin-top: -11px;
+  border: 0;
+}
+.lp .lp-rail .lp-track {
+  margin: 0;
+  position: relative;
+  width: 100%;
+  height: 14px;
+  pointer-events: none;
+}
+.lp-track:before,
+.lp-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -15px;
+  border-radius: 8px;
+}
+.lp-track:before {
+  content: '';
+  right: -15px;
+  background: var(--inactive);
+  opacity: 0.35;
+}
+.lp-fill {
+  width: calc(15px + var(--fill, 0%));
+  background: var(--active);
+}
+.lp-thumb {
+  position: absolute;
+  top: -8px;
+  left: var(--fill, 0%);
+  margin-left: -15px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--active);
+  box-shadow: 0 0 0 3px var(--card);
+}
+.lp .lp-rail input:focus + .lp-track .lp-thumb {
+  box-shadow:
+    0 0 0 2px var(--card),
+    0 0 0 4px var(--text);
+}
+.lp-light:not(.is-on) .lp-rail:not(.adjusting) .lp-thumb {
+  background: var(--inactive);
+}
+.lp-light:not(.is-on) .lp-rail:not(.adjusting) .lp-fill {
+  display: none;
+}
+.lp .lp-player {
+  padding: 0.35em;
+}
+.lp.ha-dark .lp-player {
+  --accent: #77e0cc;
+}
+.lp .lp-player .lp-row {
+  flex-wrap: nowrap;
+  justify-content: space-around;
+  min-width: 140px;
+}
+.lp .lp-player .lp-row > * + * {
+  margin-left: 4px;
+}
+.lp .lp-player button {
+  border-radius: 50%;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  background: var(--inactive);
+}
+.lp.daylight .lp-player button,
+.lp.ink .lp-player button,
+.lp.soft .lp-player button,
+.lp.sage .lp-player button,
+.lp.bauhaus .lp-player button {
+  background: #c9d5e0;
+}
+.lp .lp-player button img {
+  display: block;
+  width: 26px;
+  height: 26px;
+  margin: auto;
+}
+.lp .lp-player .lp-transport button:nth-child(2) {
+  background: var(--accent);
+}
+.lp .lp-player.lp-large {
+  padding: 0.7em 1em;
+  justify-content: space-between;
+}
+.lp .lp-large:before,
+.lp .lp-large:after {
+  display: none;
+}
+.lp .lp-large .lp-row {
+  justify-content: center;
+  min-width: 220px;
+}
+.lp .lp-large .lp-row > * + * {
+  margin-left: 12px;
+}
+.lp .lp-large .lp-transport button:nth-child(2) {
+  width: 56px;
+  height: 56px;
+  margin: 0 10px 0 22px;
+}
+.lp .lp-player .lp-head {
+  font-size: 0.8em;
+}
+.lp .lp-play-state {
+  text-transform: capitalize;
+  margin-left: 0.6em;
+}
+.lp-track-info strong {
+  font-size: 1.3em;
+}
+.lp-track-info span {
+  font-size: 0.85em;
+  color: var(--inactive);
+}
+.lp-progress,
+.lp-progress > div {
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(135, 155, 178, 0.35);
+}
+.lp-progress > div {
+  background: var(--accent);
+}
+.lp-times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-size: 0.7em;
+  color: var(--inactive);
+}
+.lp-volume {
+  text-align: center;
+  min-width: 3em;
+  font-size: 0.85em;
 }

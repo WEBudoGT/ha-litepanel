@@ -20,6 +20,33 @@ async function connect(url, origin, headers = {}) {
     read: () => (queue.length ? queue.shift() : new Promise((resolve) => waiting.push(resolve)))
   }
 }
+test('media capabilities narrow grants on the live socket and never relay arbitrary media', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const row = f.app.store.rows.get('living-room')
+  const doc = structuredClone(row.doc)
+  const id = 'media_player.estudio'
+  doc.entities[id].actions = ['media_pause', 'volume_mute']
+  f.app.store.save(doc, doc.id, row.rev)
+  const { ws, read } = await connect(f.viewer + '/d/living-room', f.viewer)
+  const player = (await read()).entities[id]
+  assert.equal(player.media_title, 'Luz de tarde')
+  assert.equal(player.media_content_id, undefined)
+  assert.deepEqual(player.actions, ['media_pause', 'volume_mute'])
+  const send = (action) => ws.send(JSON.stringify({ type: 'action', requestId: 3, id, action }))
+  send('media_next_track')
+  assert.equal((await read()).ok, false)
+  f.m.update(id, 'playing', { supported_features: 8 })
+  assert.deepEqual((await read()).actions, ['volume_mute'])
+  send('media_pause')
+  assert.equal((await read()).ok, false)
+  assert.equal(f.m.calls.length, 0)
+  send('volume_mute')
+  const messages = [await read(), await read()]
+  assert.equal(messages.find((m) => m.type === 'state').is_volume_muted, true)
+  assert.equal(messages.find((m) => m.type === 'ack').ok, true)
+  assert.deepEqual(f.m.calls[0].service_data, { is_volume_muted: true })
+})
 test('debug mode reports app activity without logging viewer payloads', async (t) => {
   const lines = []
   createLogger(false, (line) => lines.push(line)).debug('Disabled')

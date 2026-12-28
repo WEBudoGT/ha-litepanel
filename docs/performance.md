@@ -7,12 +7,12 @@ viewer over loopback and requests gzip. The dashboard is a 6×5 grid with
 
 | Payload | Measured bytes |
 | --- | ---: |
-| HTML with embedded layout, gzip | 1,084 |
-| ES5 viewer JS, gzip | 6,793 |
-| Shared CSS for all nine themes, gzip | 2,658 |
+| HTML with embedded layout, gzip | 1,082 |
+| ES5 viewer JS, gzip | 8,070 |
+| Shared CSS for all nine themes, gzip | 3,530 |
 | Two small local SVGs, uncompressed | 561 |
 | Initial WebSocket snapshot, uncompressed | 1,888 |
-| **Total initial application payload** | **12,984** |
+| **Total initial application payload** | **15,131** |
 | One sensor update | 76 |
 
 These sizes count each resource once and exclude transport framing, HTTP
@@ -20,7 +20,7 @@ headers, handshakes and user images. Revisions are randomized so gzip byte
 counts can vary slightly. JS, CSS and initial application payload were
 below the respective 50 KB, 30 KB and 200 KB targets on this fixture.
 
-A five-second idle sample measured 95.47 MiB resident memory and 0.05%
+A five-second idle sample measured 94.72 MiB resident memory and 0.06%
 of one CPU core with one HA connection and one viewer WebSocket. The same
 process ran the backend, mock and benchmark client. This is a combined
 sample. Production memory needs a separate measurement. Larger HA installations,
@@ -31,8 +31,8 @@ The sample interval is shorter than the heartbeat period.
 
 The `npm run browser` harness opened the benchmark in headless desktop
 Chrome 159.0.8154.113 at 1280×800. After 500 ms of settling, the Chrome
-DevTools Performance metrics over five seconds showed 4.906 ms of task
-time, including 0.427 ms of script time, and 2.51 MiB of used JavaScript
+DevTools Performance metrics over five seconds showed 6.417 ms of task
+time, including 0.502 ms of script time, and 2.52 MiB of used JavaScript
 heap at sample end. Total device
 power and graphics cost require separate measurements. The benchmark page contains no ticking clock.
 

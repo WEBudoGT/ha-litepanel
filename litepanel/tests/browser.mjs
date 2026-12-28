@@ -7,14 +7,13 @@ const browser = await chromium.launch(existsSync(chrome) ? { executablePath: chr
 const f = await fixture()
 const livingRoom = f.app.store.rows.get('living-room')
 const twoPages = structuredClone(livingRoom.doc)
-twoPages.pages.push({
-  name: 'Details',
-  cards: [
-    { type: 'text', x: 0, y: 0, w: 2, h: 1, text: 'Second dashboard page' },
-    { type: 'light', x: 2, y: 0, w: 2, h: 2, entity: 'light.corner', name: 'Corner lamp' }
-  ]
-})
-twoPages.entities['light.corner'] = { actions: [] }
+twoPages.pages[1].cards.push(
+  { type: 'light', x: 1, y: 1, w: 1, h: 1, entity: 'light.pendant', name: 'Pendant' },
+  { type: 'media_player', x: 1, y: 2, w: 1, h: 1, entity: 'media_player.estudio' },
+  { type: 'light', x: 2, y: 0, w: 2, h: 1, entity: 'light.pendant', name: 'Estudio' },
+  { type: 'light', x: 1, y: 0, w: 1, h: 1, entity: 'light.read_only', name: 'Corredor' }
+)
+twoPages.entities['light.read_only'] = { actions: [] }
 f.app.store.save(twoPages, livingRoom.doc.id, livingRoom.rev)
 try {
   const context = await browser.newContext({
@@ -68,24 +67,37 @@ try {
   assert.equal(f.m.calls.at(-1).service_data.temperature, 22)
   const pendant = view.locator('.lp-card').filter({ hasText: 'Pendant' })
   const power = pendant.getByRole('button', { name: 'Power for Pendant' })
-  const brightness = pendant.getByRole('button', { name: 'Brightness for Pendant' })
   const range = pendant.getByRole('slider')
+  const corner = view.locator('.lp-compact')
+  assert.equal(await corner.getByRole('slider').count(), 0)
+  assert.equal(await corner.innerText(), 'Corner')
+  await corner.getByRole('button').tap()
+  await corner.locator('[aria-pressed="true"]:enabled img[src$="light-on.svg"]').waitFor()
+  assert.equal(await corner.innerText(), 'Corner')
+  const mini = view.locator('.lp-player')
+  assert.equal(await mini.getByRole('button').count(), 6)
+  assert.equal(await mini.innerText(), '')
+  await mini.getByRole('button', { name: 'Pause for Estudio' }).tap()
+  await mini.getByRole('button', { name: 'Play for Estudio' }).waitFor()
+  assert.equal(f.m.calls.at(-1).service, 'media_pause')
   const lamp = f.m.states.get('light.pendant')
   assert.equal(await view.getByText(/^Turn (on|off)$/i).count(), 0)
-  assert.equal(await range.count(), 0)
+  assert.equal(await range.count(), 1)
+  const initial = await power.boundingBox()
   await power.tap()
   await pendant.locator('[aria-pressed="false"]:enabled').waitFor()
   assert.equal(f.m.calls.at(-1).service, 'turn_off')
   lamp.fail = true
   await power.click()
   await pendant.getByText('Command failed').waitFor()
-  assert.equal(await pendant.locator('strong').textContent(), 'off')
+  assert.equal(await pendant.locator('strong').textContent(), '')
   lamp.fail = false
   await power.click()
   await pendant.locator('[aria-pressed="true"]:enabled').waitFor()
-  assert.equal(await range.count(), 0)
-  await brightness.tap()
   await range.waitFor()
+  assert.equal((await power.boundingBox()).height, initial.height)
+  assert.equal((await range.boundingBox()).height, 48)
+  assert.equal((await pendant.locator('.lp-thumb').boundingBox()).width, 30)
   await view.screenshot({ path: 'test-results/dimmer.png' })
   async function setLevel(level) {
     await range.evaluate((input, value) => {
@@ -97,17 +109,17 @@ try {
   const calls = f.m.calls.length
   await setLevel(170)
   await setLevel(130)
-  await pendant.getByText('on · 51%', { exact: true }).waitFor()
+  await pendant.getByText('51%', { exact: true }).waitFor()
   assert.equal(f.m.calls.length, calls + 1)
   assert.equal(f.m.calls.at(-1).service_data.brightness, 130)
   lamp.silent = true
   await setLevel(178)
   await pendant.locator('input:disabled').waitFor()
-  assert.equal(await pendant.locator('strong').textContent(), 'on · 51%')
+  assert.equal(await pendant.locator('strong').textContent(), '51%')
   f.m.update('light.pendant', 'on', { brightness: 176 })
   await pendant.locator('input:enabled').waitFor()
   assert.equal(await range.inputValue(), '176')
-  assert.equal(await pendant.locator('strong').textContent(), 'on · 69%')
+  assert.equal(await pendant.locator('strong').textContent(), '69%')
   await setLevel(82)
   await pendant.locator('input:disabled').waitFor()
   f.m.update('light.pendant', 'on', { brightness: 76 })
@@ -124,8 +136,7 @@ try {
   await pendant.getByText('Command failed').waitFor()
   assert.equal(await range.inputValue(), '95')
   lamp.fail = false
-  await brightness.tap()
-  await range.waitFor({ state: 'hidden' })
+  await range.waitFor()
   f.m.update('sensor.humidity', '42')
   await view.getByText('42%').waitFor()
   for (const s of f.m.server.clients) s.terminate()
@@ -151,24 +162,55 @@ try {
       })
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   }
-  await brightness.tap()
   const slider = await range.boundingBox()
   const priorCalls = f.m.calls.length
   await swipe(slider.x + slider.width * 0.37, slider.y + slider.height / 2, slider.width * 0.4, 0)
   await pendant.locator('input:enabled').waitFor()
   assert.equal(f.m.calls.length, priorCalls + 1)
   assert.ok(f.m.calls.at(-1).service_data.brightness > 140)
-  await brightness.tap()
   await view.getByRole('button', { name: 'Hide header' }).tap()
   await view.locator('#bar').waitFor({ state: 'hidden' })
   assert.equal(await view.locator('#show-header').count(), 0)
   assert.equal((await view.locator('#panel').boundingBox()).height, 800)
   await swipe(360, 90, -210, 0)
-  await view.getByText('Second dashboard page').waitFor()
-  assert.equal(await view.locator('.lp-power,.lp-dimmer').count(), 0)
+  const player = view.locator('.lp-large')
+  const small = view.locator('.lp-player:not(.lp-large)')
+  await player.getByText('Luz de tarde').waitFor()
+  assert.equal(await player.locator('.lp-times').innerText(), '1:16\n3:43')
+  assert.equal(await view.locator('.lp-compact input').count(), 0)
+  assert.equal(await view.locator('.lp-compact .lp-power').count(), 1)
+  await player.getByRole('button', { name: 'Play for Estudio' }).tap()
+  await player.getByText('playing', { exact: true }).waitFor()
+  await view.screenshot({ path: 'test-results/players.png' })
+  await small.getByRole('button', { name: 'Next for Estudio' }).tap()
+  await player.getByText('Niebla azul').waitFor()
+  await player.getByRole('button', { name: 'Previous for Estudio' }).tap()
+  await player.getByText('Luz de tarde').waitFor()
+  await small.getByRole('button', { name: 'Volume up for Estudio' }).tap()
+  await player.getByText('40%').waitFor()
+  await player.getByRole('button', { name: 'Mute for Estudio' }).tap()
+  await player.getByText('0%', { exact: true }).waitFor()
+  assert.deepEqual(f.m.calls.at(-1).service_data, { is_volume_muted: true })
+  await small.getByRole('button', { name: 'Unmute for Estudio' }).tap()
+  await player.getByText('40%').waitFor()
+  await player.getByRole('button', { name: 'Volume down for Estudio' }).tap()
+  await player.getByText('35%').waitFor()
+  const beforeMedia = { ...f.m.states.get('media_player.estudio').attributes }
+  f.m.update('media_player.estudio', 'playing', {
+    media_title: '<img src=x>',
+    media_duration: null,
+    supported_features: 1
+  })
+  await player.getByText('<img src=x>').waitFor()
+  assert.equal(await player.locator('.lp-timeline').isVisible(), false)
+  assert.equal(await small.locator('button:enabled').count(), 1)
+  f.m.update('media_player.estudio', 'idle', { media_title: null })
+  await player.getByText('No media').waitFor()
+  f.m.update('media_player.estudio', 'playing', beforeMedia)
+  await player.getByText('Luz de tarde').waitFor()
   await swipe(140, 90, 210, 0)
   await pendant.waitFor()
-  await range.waitFor({ state: 'hidden' })
+  await range.waitFor()
   await swipe(140, 90, 0, 150)
   await view.locator('#bar').waitFor()
   assert.equal((await view.locator('#panel').boundingBox()).height, 742)
@@ -218,9 +260,18 @@ try {
     .first()
     .dragTo(editor.locator('#canvas'), { targetPosition: { x: 50, y: 40 } })
   await editor.locator('#canvas .lp-frame').waitFor()
+  assert.equal(await editor.getByLabel('Card size').inputValue(), '2x1')
+  await editor.getByLabel('Card size').selectOption('1x1')
+  await editor.locator('#canvas .lp-compact').waitFor()
   await editor.getByText('Turn on', { exact: true }).last().click()
   await editor.click('#undo')
   await editor.click('#redo')
+  await editor.locator('#search').fill('media_player.estudio')
+  await editor.locator('#results .entry').first().click()
+  assert.equal(await editor.getByLabel('Card size').inputValue(), '1x1')
+  await editor.getByLabel('Card size').selectOption('2x2')
+  await editor.locator('#canvas .lp-large').waitFor()
+  await editor.getByText('Media play', { exact: true }).last().click()
   await editor.click('#theme')
   await editor.locator('.swatch.sage').tap()
   await editor.click('#save')
@@ -228,6 +279,10 @@ try {
   await editor.getByText('Dashboard saved').waitFor()
   assert.equal(f.app.store.rows.get('my-home').doc.theme, 'sage')
   assert.equal(f.app.store.rows.get('my-home').doc.pages[0].cards[0].type, 'light')
+  assert.equal(f.app.store.rows.get('my-home').doc.pages[0].cards[1].type, 'media_player')
+  assert.deepEqual(f.app.store.rows.get('my-home').doc.entities['media_player.estudio'].actions, [
+    'media_play'
+  ])
   assert.deepEqual(f.app.store.rows.get('my-home').doc.entities['light.pendant'].actions, [
     'turn_on'
   ])
@@ -274,7 +329,7 @@ try {
     }
     return all.length
   })
-  assert.equal(count, 22)
+  assert.equal(count, 23)
   const bench = await context.newPage()
   await bench.goto(f.viewer + '/d/benchmark')
   await bench.locator('#connection.online').waitFor()

@@ -38,8 +38,19 @@ export function peer(address: string, forwarded: string | undefined, trust: stri
   return current
 }
 const toggles = ['turn_on', 'turn_off']
+// HA MediaPlayerEntityFeature masks. Volume steps also work with VOLUME_SET.
+const mediaFeatures: Record<string, number> = {
+  media_play: 16384,
+  media_pause: 1,
+  media_previous_track: 16,
+  media_next_track: 32,
+  volume_down: 1024 | 4,
+  volume_mute: 8,
+  volume_up: 1024 | 4
+}
 export const controls: Record<string, string[]> = {
   light: [...toggles, 'brightness'],
+  media_player: Object.keys(mediaFeatures),
   switch: toggles,
   fan: [...toggles, 'percentage'],
   climate: ['set_temperature'],
@@ -67,6 +78,7 @@ export const themes = [
 export const types = [
   'light',
   'brightness',
+  'media_player',
   'switch',
   'fan',
   'sensor',
@@ -200,6 +212,8 @@ export const schema = z
           err('Card outside grid on ' + p.name)
         if (many.includes(c.type) ? !c.items : !fixed.includes(c.type) && !c.entity)
           err('Select entities for ' + c.type)
+        if (c.type === 'media_player' && !c.entity?.startsWith('media_player.'))
+          err('Select a media player entity')
         for (const id of [c.entity, c.when?.entity, ...(c.items || [])])
           if (id && !d.entities[id]) err('Missing read permission for ' + id)
         if (c.type === 'navigation' && (c.page === undefined || !d.pages[c.page]))
@@ -243,6 +257,7 @@ export function available(id: string, s: State) {
   const domain = id.split('.')[0],
     f = s.supported_features || 0
   return (Object.hasOwn(controls, domain) ? controls[domain] : []).filter((a) => {
+    if (domain === 'media_player') return !!(f & mediaFeatures[a])
     if (domain === 'fan' && f & 48) {
       if (a === 'turn_on') return !!(f & 32)
       if (a === 'turn_off') return !!(f & 16)
@@ -275,7 +290,7 @@ export function service(d: Dashboard, m: z.infer<typeof command>, s?: State, met
     (s.state === 'unknown' && !['button', 'input_button', 'scene', 'script'].includes(domain))
   )
     throw Error('Denied')
-  const data: Record<string, number> = {}
+  const data: Record<string, number | boolean> = {}
   if (['set_temperature', 'percentage', 'brightness'].includes(action)) {
     const key =
       action === 'set_temperature' ? 'temperature' : (action as 'percentage' | 'brightness')
@@ -290,6 +305,10 @@ export function service(d: Dashboard, m: z.infer<typeof command>, s?: State, met
       throw Error('Outside limits')
     data[key] = value
   } else if (value !== undefined) throw Error('Unexpected value')
+  if (action === 'volume_mute') {
+    if (typeof s.is_volume_muted !== 'boolean') throw Error('Unknown mute state')
+    data.is_volume_muted = !s.is_volume_muted
+  }
   return {
     type: 'call_service',
     domain,

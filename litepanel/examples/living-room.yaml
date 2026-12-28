@@ -28,6 +28,23 @@ entities:
       - brightness
     limits: {}
     sensitive: false
+  light.corner:
+    actions:
+      - turn_on
+      - turn_off
+    limits: {}
+    sensitive: false
+  media_player.estudio:
+    actions:
+      - media_play
+      - media_pause
+      - media_previous_track
+      - media_next_track
+      - volume_down
+      - volume_mute
+      - volume_up
+    limits: {}
+    sensitive: false
   climate.hall:
     actions:
       - set_temperature
@@ -87,9 +104,23 @@ pages:
         x: 0
         y: 1
         w: 2
-        h: 2
+        h: 1
         entity: light.pendant
         name: Pendant
+      - type: light
+        x: 0
+        y: 2
+        w: 1
+        h: 1
+        entity: light.corner
+        name: Corner
+      - type: media_player
+        x: 1
+        y: 2
+        w: 1
+        h: 1
+        entity: media_player.estudio
+        name: Estudio
       - type: climate
         x: 2
         y: 1
@@ -125,3 +156,12 @@ pages:
         h: 1
         entity: weather.home
         name: Outdoors
+  - name: Music
+    cards:
+      - type: media_player
+        x: 2
+        y: 1
+        w: 2
+        h: 2
+        entity: media_player.estudio
+        name: Estudio

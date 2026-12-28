@@ -1,7 +1,7 @@
 # WebSocket protocol v1
 
 Load `GET /d/<slug>` over HTTP or HTTPS, then open the same origin at
-`/d/<slug>/ws?v=0.3.0` using ws or wss. The optional v field identifies
+`/d/<slug>/ws?v=0.4.0` using ws or wss. The optional v field identifies
 the client in Diagnostics. Supply the browser Origin. Both requests check
 the enabled dashboard, IP/CIDR and optional device cookie. No token or
 credential belongs in the URL. Messages are UTF-8 JSON objects.
@@ -29,6 +29,12 @@ current_temperature, min_temp, max_temp, target_temp_step, humidity or
 current_position. The server computes permitted capabilities. HA attributes,
 registry metadata and service errors are never forwarded wholesale.
 
+Media player projections can also contain media_title, media_artist and
+media_album_name (each limited to 160 characters), media_duration and
+media_position in whole seconds, volume_level from 0 to 1 and boolean
+is_volume_muted. A read grant covers these fields even on compact cards.
+Artwork, media_content_id and source lists are excluded.
+
 ## Client messages
 
 ```json
@@ -45,6 +51,7 @@ per 10 seconds and 200 HTTP or upgrade requests per IP per minute.
 | Domain | Server-recognized actions |
 | --- | --- |
 | light | turn_on, turn_off, brightness (integer 1–255) |
+| media_player | media_play, media_pause, media_previous_track, media_next_track, volume_down, volume_mute, volume_up |
 | fan | turn_on, turn_off, percentage (integer 1–100) |
 | switch, input_boolean, group, automation | turn_on, turn_off |
 | climate | set_temperature (number, dashboard and device bounds) |
@@ -59,6 +66,13 @@ brightness parameter. Percentage maps to fan.set_percentage. All other
 mappings use the approved action and checked domain. Sensitive controls
 also require an administrator decision. Devices requiring a PIN or other
 unsupported argument may reject a command.
+
+Media commands accept no value. Each service needs a matching feature
+and grant. Volume steps require VOLUME_STEP or VOLUME_SET. For volume_mute
+the server inverts the last reported boolean is_volume_muted and rejects
+requests when that state is missing. A successful media ack releases the
+buttons immediately because a step at a volume limit or a track skip may
+produce no state change. State frames remain authoritative.
 
 An ack confirms the HA service result only. State frames may arrive before
 an ack. The viewer tracks both and never changes device state optimistically.

@@ -14,6 +14,11 @@
   function brightnessPercent(level) {
     return Math.max(1, Math.round((level * 100) / 255))
   }
+  function mediaTime(seconds) {
+    var minutes = Math.floor(seconds / 60),
+      rest = seconds % 60
+    return minutes + ':' + (rest < 10 ? '0' : '') + rest
+  }
   function each(list, fn) {
     for (var i = 0; i < list.length; i++) fn(list[i], i)
   }
@@ -144,11 +149,120 @@
     function watch(id, fn) {
       ;(watchers[id] || (watchers[id] = [])).push(fn)
     }
-    function bind(c, box, ctx) {
+    function bindMedia(c, box) {
+      var id = c.entity,
+        grants = (d.entities[id] || { actions: [] }).actions,
+        name = c.name || id.split('.')[1].replace(/_/g, ' '),
+        large = c.w >= 2 && c.h >= 2,
+        buttons = [],
+        status,
+        title,
+        artist,
+        timeline,
+        fill,
+        elapsed,
+        duration,
+        volume
+      box.className = 'lp-card lp-player' + (large ? ' lp-large' : '')
+      if (!c.color && style.accent) box.style.setProperty('--accent', style.accent)
+      box.setAttribute('aria-label', name)
+      if (large) {
+        var head = node('div', box, 'lp-head'),
+          speaker = node('img', head, 'lp-icon')
+        speaker.src = icons + (c.icon || 'media_player') + '.svg'
+        speaker.alt = ''
+        node('span', head, 'lp-name', name)
+        status = node('span', head, 'lp-play-state')
+        var info = node('div', box, 'lp-track-info')
+        title = node('strong', info)
+        artist = node('span', info)
+        timeline = node('div', box, 'lp-timeline')
+        fill = node('div', node('div', timeline, 'lp-progress'))
+        var times = node('div', timeline, 'lp-times')
+        elapsed = node('span', times)
+        duration = node('span', times)
+      }
+      function key(row, action, label, icon) {
+        var b = node('button', row),
+          image = node('img', b)
+        b.disabled = true
+        image.alt = ''
+        b.onclick = function () {
+          if (send && !b.disabled && pending[id] !== true) send(id, action)
+        }
+        function configure(next, text, glyph) {
+          action = next
+          b.setAttribute('aria-label', text + ' for ' + name)
+          if (image.getAttribute('src') !== icons + glyph + '.svg')
+            image.src = icons + glyph + '.svg'
+        }
+        configure(action, label, icon)
+        buttons.push(function (s, disabled) {
+          b.disabled =
+            disabled ||
+            grants.indexOf(action) < 0 ||
+            !!(s.actions && s.actions.indexOf(action) < 0) ||
+            (action === 'volume_mute' && typeof s.is_volume_muted !== 'boolean')
+        })
+        return configure
+      }
+      var transport = node('div', box, 'lp-row lp-transport'),
+        sound = node('div', box, 'lp-row lp-sound')
+      key(transport, 'media_previous_track', 'Previous', 'previous')
+      var playback = key(transport, 'media_play', 'Play', 'play')
+      key(transport, 'media_next_track', 'Next', 'next')
+      key(sound, 'volume_down', 'Volume down', 'volume-down')
+      var mute = key(sound, 'volume_mute', 'Mute', 'volume')
+      if (large) volume = node('span', sound, 'lp-volume')
+      key(sound, 'volume_up', 'Volume up', 'volume-up')
+      var note = node('small', box, 'lp-note')
+      note.setAttribute('role', 'status')
+      watch(id, function (s) {
+        var busy = pending[id] === true,
+          unavailable = /^(unavailable|unknown|restricted)$/.test(s.state),
+          playing = s.state === 'playing' || s.state === 'buffering',
+          active = playing || s.state === 'paused'
+        box.setAttribute('aria-busy', String(busy))
+        box.classList.toggle('unavailable', unavailable)
+        if (playing) playback('media_pause', 'Pause', 'pause')
+        else playback('media_play', 'Play', 'play')
+        mute(
+          'volume_mute',
+          s.is_volume_muted ? 'Unmute' : 'Mute',
+          s.is_volume_muted ? 'muted' : 'volume'
+        )
+        each(buttons, function (sync) {
+          sync(s, !send || busy || unavailable)
+        })
+        set(note, busy ? '' : pending[id] || (!large && unavailable ? s.state : ''))
+        if (!large) return
+        set(status, s.state)
+        set(title, active ? s.media_title || 'Unknown title' : 'No media')
+        set(artist, active ? [s.media_artist, s.media_album_name].filter(Boolean).join(' · ') : '')
+        set(
+          volume,
+          s.is_volume_muted
+            ? '0%'
+            : s.volume_level == null
+              ? '—'
+              : Math.round(s.volume_level * 100) + '%'
+        )
+        timeline.hidden = !(active && s.media_duration > 0 && s.media_position != null)
+        if (!timeline.hidden) {
+          var position = Math.min(s.media_position, s.media_duration)
+          fill.style.width = (position * 100) / s.media_duration + '%'
+          set(elapsed, mediaTime(position))
+          set(duration, mediaTime(s.media_duration))
+        }
+      })
+    }
+    function bind(c, box) {
+      if (c.type === 'media_player') return bindMedia(c, box)
       var id = c.entity,
         rule = d.entities[id] || { actions: [] },
         name = c.name || id.split('.')[1].replace(/_/g, ' '),
         light = id.indexOf('light.') === 0,
+        wide = light && c.w >= 2,
         head = node('div', box, 'lp-head'),
         toggle,
         powerAction
@@ -161,9 +275,15 @@
       }
       var icon = node('img', toggle || head, 'lp-icon')
       icon.alt = ''
-      icon.src = icons + (c.icon || (light ? 'light' : c.type)) + '.svg'
+      var iconName = c.icon || (light ? 'light' : c.type)
+      icon.src = icons + iconName + '.svg'
       node('span', head, 'lp-name', name)
-      var value = node('strong', box, 'lp-value', '—')
+      var value = node(
+        'strong',
+        light ? head : box,
+        light ? 'lp-level' : 'lp-value',
+        light ? '' : '—'
+      )
       var row = node('div', box, 'lp-row'),
         controls = [],
         current = {}
@@ -188,48 +308,35 @@
       }
       var range,
         rangeKey,
-        dimmer,
         confirmedLabel,
         adjusting = false,
         limits = rule.limits || {}
       function showLevel() {
         var n = Number(range.value)
-        var percent = (dimmer ? brightnessPercent(n) : n) + '%'
+        var percent = (light ? brightnessPercent(n) : n) + '%'
         var span = Number(range.max) - Number(range.min)
-        range.style.setProperty('--fill', (span ? ((n - range.min) * 100) / span : 100) + '%')
+        row.style.setProperty('--fill', (span ? ((n - range.min) * 100) / span : 100) + '%')
+        if (light) row.classList.toggle('adjusting', adjusting)
         range.setAttribute('aria-valuetext', percent)
-        set(value, adjusting ? 'Set to ' + percent : confirmedLabel)
+        set(value, adjusting ? (light ? '' : 'Set to ') + percent : confirmedLabel)
       }
       function resetRange() {
         adjusting = false
-        range.value = current[rangeKey] || range.min
+        range.value = light && current.state !== 'on' ? range.min : current[rangeKey] || range.min
         showLevel()
       }
-      function expand(open) {
-        row.hidden = !open
-        dimmer.setAttribute('aria-expanded', String(open))
-        ctx.refit()
-      }
-      if (has('brightness') || has('percentage')) {
-        rangeKey = has('brightness') ? 'brightness' : 'percentage'
-        if (rangeKey === 'brightness') {
-          dimmer = node('button', head, 'lp-dimmer')
-          dimmer.setAttribute('aria-label', 'Brightness for ' + name)
-          dimmer.title = 'Brightness'
-          dimmer.disabled = true
-          var sun = node('img', dimmer)
-          sun.src = icons + 'brightness.svg'
-          sun.alt = ''
-          dimmer.onclick = function () {
-            expand(row.hidden)
-          }
-          row.hidden = true
-          dimmer.setAttribute('aria-expanded', 'false')
-        }
+      if ((wide && has('brightness')) || has('percentage')) {
+        rangeKey = light ? 'brightness' : 'percentage'
         range = node('input', row)
+        if (light) {
+          row.className += ' lp-rail'
+          var track = node('div', row, 'lp-track')
+          node('div', track, 'lp-fill')
+          node('div', track, 'lp-thumb')
+        }
         range.disabled = true
         range.type = 'range'
-        range.setAttribute('aria-label', (dimmer ? 'Brightness' : 'Speed') + ' for ' + name)
+        range.setAttribute('aria-label', (light ? 'Brightness' : 'Speed') + ' for ' + name)
         range.min = limits['min_' + rangeKey] || 1
         range.max = limits['max_' + rangeKey] || (rangeKey === 'brightness' ? 255 : 100)
         range.oninput = function () {
@@ -270,13 +377,25 @@
             s.state === 'unavailable' ||
             s.state === 'restricted' ||
             (s.state === 'unknown' && !/^(button|input_button|scene|script)\./.test(id))
-        box.className = 'lp-card' + (on ? ' is-on' : '') + (unavailable ? ' unavailable' : '')
+        box.className =
+          'lp-card' +
+          (light ? (wide ? ' lp-light lp-wide' : ' lp-light lp-compact') : '') +
+          (on ? ' is-on' : '') +
+          (unavailable ? ' unavailable' : '')
         box.setAttribute('aria-busy', String(busy))
         var v = s.state
         if (c.precision !== undefined && v !== '' && isFinite(v)) v = Number(v).toFixed(c.precision)
         var label = v + (unavailable ? '' : c.unit !== undefined ? c.unit : s.unit || '')
-        if (!unavailable && s.brightness != null && on)
-          label += ' · ' + brightnessPercent(s.brightness) + '%'
+        if (light) {
+          label =
+            wide && on && s.brightness != null && s.dimmable
+              ? brightnessPercent(s.brightness) + '%'
+              : ''
+          var src = icons + (on && iconName === 'light' ? 'light-on' : iconName) + '.svg'
+          if (icon.getAttribute('src') !== src) icon.src = src
+          if (!toggle) icon.alt = s.state
+          if (range) row.hidden = !s.dimmable
+        }
         if (!unavailable && s.percentage != null && on) label += ' · ' + s.percentage + '%'
         if (!unavailable && s.temperature != null)
           label = v + ' · ' + s.temperature + (s.unit || '°')
@@ -298,10 +417,6 @@
           toggle.setAttribute('aria-pressed', String(on))
           toggle.setAttribute('aria-label', 'Power for ' + name)
           toggle.title = on ? 'Switch off' : 'Switch on'
-        }
-        if (dimmer) {
-          dimmer.disabled = unavailable || !!(s.actions && s.actions.indexOf('brightness') === -1)
-          if (dimmer.disabled && !row.hidden) expand(false)
         }
         if (range && (!adjusting || unavailable)) resetRange()
         each(controls, function (o) {
@@ -326,7 +441,7 @@
                 limits.max_temperature == null ? 28 : limits.max_temperature
               )
         }
-        set(note, busy ? '' : pending[id] || '')
+        set(note, busy ? '' : pending[id] || (light && unavailable ? s.state : ''))
       })
     }
     function build(c, box, item) {
@@ -345,9 +460,6 @@
         },
         build: function (child, target) {
           build(child, target, item)
-        },
-        refit: function () {
-          queueFit(item)
         }
       })
     }
@@ -624,7 +736,9 @@
       if (!r) return
       r.ack = true
       if (!m.ok) finish(m.requestId, 'Command failed')
-      else if (r.confirmed) finish(m.requestId, '')
+      // Track skips and volume steps at a limit may produce no state event.
+      // Release media controls on acknowledgement, display only HA state.
+      else if (r.confirmed || r.id.indexOf('media_player.') === 0) finish(m.requestId, '')
       else if (r.action === 'brightness') {
         clearTimeout(r.timer)
         r.timer = setTimeout(function () {
@@ -646,7 +760,7 @@
       (location.protocol === 'https:' ? 'wss://' : 'ws://') +
         location.host +
         location.pathname +
-        '/ws?v=0.3.0'
+        '/ws?v=0.4.0'
     )
     socket.onmessage = receive
     socket.onclose = function (e) {
