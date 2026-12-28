@@ -19,8 +19,88 @@
       rest = seconds % 60
     return minutes + ':' + (rest < 10 ? '0' : '') + rest
   }
+  function positionAt(s, now) {
+    var delta = s.state === 'playing' ? Math.max(0, now - s.sampleTime) : 0
+    return Math.min(s.media_duration, s.samplePosition + delta / 1000)
+  }
+  // Anchor the clock when a real playback sample arrives, even on another
+  // page. A repaint, a volume change or a late timer must not rewind it.
+  function syncPlayback(s, old) {
+    if (s.sampleTime != null || s.media_position == null || !(s.media_duration > 0)) return
+    var now = Date.now(),
+      sameTrack =
+        old &&
+        old.sampleTime != null &&
+        old.media_title === s.media_title &&
+        old.media_artist === s.media_artist &&
+        old.media_album_name === s.media_album_name &&
+        old.media_duration === s.media_duration,
+      sameTime = sameTrack && old.media_position_updated_at === s.media_position_updated_at,
+      age = s.media_position_age_ms
+    s.samplePosition = s.media_position
+    s.sampleTime = now
+    if (
+      sameTime &&
+      old.media_position === s.media_position &&
+      /^(playing|paused|buffering)$/.test(old.state)
+    ) {
+      if (old.state === s.state) {
+        s.samplePosition = old.samplePosition
+        s.sampleTime = old.sampleTime
+      } else s.samplePosition = positionAt(old, now)
+    } else if (
+      s.state === 'playing' &&
+      s.media_position_updated_at != null &&
+      (!old || old.media_position_updated_at !== s.media_position_updated_at)
+    ) {
+      s.sampleTime -= Math.max(0, age == null ? now - s.media_position_updated_at : age)
+    }
+  }
   function each(list, fn) {
     for (var i = 0; i < list.length; i++) fn(list[i], i)
+  }
+  // Some legacy range controls emit change for every step during a drag.
+  // Wait for release, including when the mouse leaves the input.
+  function coverDrag(input, commit, reset) {
+    var held = false,
+      timer
+    function listen(add) {
+      var method = add ? 'addEventListener' : 'removeEventListener'
+      each(['mouseup', 'touchend', 'pointerup'], function (type) {
+        window[method](type, release, true)
+      })
+      each(['touchcancel', 'pointercancel', 'blur'], function (type) {
+        window[method](type, cancel)
+      })
+    }
+    function cancel() {
+      clearTimeout(timer)
+      if (held) listen(false)
+      held = false
+      reset()
+    }
+    function release() {
+      if (held) listen(false)
+      held = false
+      clearTimeout(timer)
+      // Native input/change may finish after the release event.
+      timer = setTimeout(commit, 0)
+    }
+    input.onmousedown =
+      input.ontouchstart =
+      input.onpointerdown =
+        function () {
+          if (held || input.disabled) return
+          clearTimeout(timer)
+          held = true
+          listen(true)
+        }
+    input.onblur = input.ontouchcancel = cancel
+    input.onchange = function () {
+      input.oninput()
+      if (!held) release()
+    }
+    return cancel
   }
   function place(el, c, grid) {
     el.style.left = (100 * c.x) / grid.cols + '%'
@@ -84,6 +164,11 @@
   function render(root, d, page, send, go, icons) {
     var watchers = {},
       clocks = [],
+      progress = [],
+      cleanup = [],
+      coverCommands = {},
+      progressTimer,
+      connected = true,
       timer,
       pending = {},
       cache = {},
@@ -149,6 +234,65 @@
     function watch(id, fn) {
       ;(watchers[id] || (watchers[id] = [])).push(fn)
     }
+    function tickProgress() {
+      clearTimeout(progressTimer)
+      if (!connected || document.hidden) return
+      var now = Date.now(),
+        delay = Infinity
+      each(progress, function (draw) {
+        delay = Math.min(delay, draw(now))
+      })
+      if (delay < Infinity) progressTimer = setTimeout(tickProgress, delay)
+    }
+    function coverMotion(id, label) {
+      var arrow = node('span', label, 'lp-motion'),
+        target,
+        direction,
+        expiry
+      arrow.setAttribute('role', 'img')
+      function show(state) {
+        arrow.hidden = !state
+        if (!state) return
+        arrow.setAttribute('aria-label', state === 'opening' ? 'Opening' : 'Closing')
+        set(arrow, state === 'opening' ? '↑' : '↓')
+      }
+      function clear() {
+        clearTimeout(expiry)
+        target = null
+        show(null)
+      }
+      cleanup.push(clear)
+      // A requested direction bridges the delay before the first movement
+      // report. Never let an unanswered request leave a blinking arrow.
+      ;(coverCommands[id] || (coverCommands[id] = [])).push(function (action, n) {
+        clear()
+        var position = cache[id].current_position
+        if (action === 'open_cover') n = 100
+        if (action === 'close_cover') n = 0
+        if (n == null || position == null || position === n) return
+        target = n
+        direction = n > position ? 'opening' : 'closing'
+        expiry = setTimeout(clear, 30000)
+      })
+      watch(id, function (s) {
+        if (!connected || /^(unavailable|unknown|restricted)$/.test(s.state)) return clear()
+        if (s.state === 'opening' || s.state === 'closing') {
+          clearTimeout(expiry)
+          target = null
+          show(s.state)
+        } else if (
+          target != null &&
+          !pendingError() &&
+          s.current_position != null &&
+          (direction === 'opening' ? s.current_position < target : s.current_position > target)
+        )
+          show(direction)
+        else clear()
+      })
+      function pendingError() {
+        return pending[id] && pending[id] !== true
+      }
+    }
     function bindMedia(c, box) {
       var id = c.entity,
         grants = (d.entities[id] || { actions: [] }).actions,
@@ -181,6 +325,16 @@
         var times = node('div', timeline, 'lp-times')
         elapsed = node('span', times)
         duration = node('span', times)
+        progress.push(function (now) {
+          var s = cache[id]
+          if (!s || timeline.hidden || box.parentNode.parentNode.style.visibility === 'hidden')
+            return Infinity
+          var position = positionAt(s, now)
+          fill.style.width = (position * 100) / s.media_duration + '%'
+          set(elapsed, mediaTime(Math.floor(position)))
+          if (s.state !== 'playing' || position >= s.media_duration) return Infinity
+          return 1000 - ((now - s.sampleTime + Math.round(s.samplePosition * 1000)) % 1000)
+        })
       }
       function key(row, action, label, icon) {
         var b = node('button', row),
@@ -248,12 +402,8 @@
               : Math.round(s.volume_level * 100) + '%'
         )
         timeline.hidden = !(active && s.media_duration > 0 && s.media_position != null)
-        if (!timeline.hidden) {
-          var position = Math.min(s.media_position, s.media_duration)
-          fill.style.width = (position * 100) / s.media_duration + '%'
-          set(elapsed, mediaTime(position))
-          set(duration, mediaTime(s.media_duration))
-        }
+        if (!timeline.hidden) set(duration, mediaTime(s.media_duration))
+        tickProgress()
       })
     }
     function bind(c, box) {
@@ -295,6 +445,11 @@
         simple ? 'lp-level' : 'lp-value',
         simple ? '' : '—'
       )
+      if (tall) {
+        value.textContent = ''
+        coverMotion(id, value)
+        value = node('span', value)
+      }
       var row = node('div', box, 'lp-row'),
         controls = [],
         current = {}
@@ -319,6 +474,7 @@
       }
       var range,
         rangeKey,
+        cancelDrag,
         confirmedLabel,
         adjusting = false,
         limits = rule.limits || {}
@@ -366,11 +522,16 @@
           showLevel()
         }
         range.onblur = range.ontouchcancel = resetRange
-        range.onchange = function () {
+        var commit = function () {
+          if (tall && !adjusting) return
           var n = Number(range.value)
           resetRange()
-          if (!range.disabled) action(rangeAction, n)
+          if (!range.disabled && (!tall || n !== current.current_position)) action(rangeAction, n)
         }
+        if (tall) {
+          cancelDrag = coverDrag(range, commit, resetRange)
+          cleanup.push(cancelDrag)
+        } else range.onchange = commit
         controls.push({ el: range, key: rangeAction })
       }
       button('Press', 'press')
@@ -454,7 +615,9 @@
           toggle.title = on ? 'Switch off' : 'Switch on'
         }
         // A snapshot after sleep supersedes an interrupted drag.
-        if (range && (!adjusting || unavailable || s.type !== 'state')) resetRange()
+        if (cancelDrag && (unavailable || (s.actions && s.actions.indexOf(rangeAction) === -1)))
+          cancelDrag()
+        else if (range && (!adjusting || unavailable || s.type !== 'state')) resetRange()
         each(controls, function (o) {
           o.el.disabled =
             !!busy ||
@@ -511,6 +674,7 @@
         frame.style.visibility = 'hidden'
         watch(c.when.entity, function (s) {
           frame.style.visibility = s.state === c.when.state ? 'visible' : 'hidden'
+          if (progress.length) tickProgress()
         })
       }
       var holder = node('div', frame, 'lp-fit'),
@@ -536,7 +700,9 @@
       timer = setTimeout(tick, 60025 - (now.getTime() % 60000))
     }
     if (clocks.length) tick()
+    if (progress.length) document.addEventListener('visibilitychange', tickProgress)
     function update(id, s) {
+      if (s.media_position != null) syncPlayback(s, cache[id])
       cache[id] = s
       if (pending[id] !== true) delete pending[id]
       paint(id)
@@ -548,16 +714,33 @@
     }
     return {
       update: update,
+      connection: function (ok) {
+        connected = ok
+        if (!ok)
+          each(cleanup, function (cancel) {
+            cancel()
+          })
+        if (progress.length) tickProgress()
+      },
       refit: function (i) {
         if (i === undefined) each(fitted, queueFit)
         else if (fitted[i]) queueFit(fitted[i])
       },
-      mark: function (id, msg) {
+      mark: function (id, msg, action, value) {
         pending[id] = msg
+        if (action)
+          each(coverCommands[id] || [], function (fn) {
+            fn(action, value)
+          })
         if (cache[id]) paint(id)
       },
       destroy: function () {
         clearTimeout(timer)
+        clearTimeout(progressTimer)
+        document.removeEventListener('visibilitychange', tickProgress)
+        each(cleanup, function (cancel) {
+          cancel()
+        })
         if (fitFrame) window.cancelAnimationFrame(fitFrame)
         root.textContent = ''
       }
@@ -617,6 +800,7 @@
     currentPage = n
     if (display) display.destroy()
     display = render(root, d, n, send, page, '../icons/')
+    display.connection(online)
     fit()
     for (var id in states) display.update(id, states[id])
     for (var key in requests) display.mark(requests[key].id, true)
@@ -720,7 +904,7 @@
         finish(key, 'No confirmation')
       }, 15000)
     }
-    display.mark(id, true)
+    display.mark(id, true, action, value)
     socket.send(
       JSON.stringify({ type: 'action', id: id, requestId: key, action: action, value: value })
     )
@@ -746,6 +930,7 @@
     }
   }
   function update(id, s) {
+    if (s.media_position != null) syncPlayback(s, states[id])
     states[id] = s
     display.update(id, s)
     for (var key in requests) {
@@ -777,6 +962,7 @@
   }
   function health(ok) {
     online = ok
+    if (display) display.connection(ok)
     status.textContent = ok ? 'Live' : 'Offline'
     status.className = ok ? 'online' : ''
     if (!ok) for (var key in requests) finish(key, 'Disconnected')
@@ -887,7 +1073,7 @@
         (location.protocol === 'https:' ? 'wss://' : 'ws://') +
           location.host +
           location.pathname +
-          '/ws?v=0.5.5&receipts=1'
+          '/ws?v=0.5.6&receipts=1'
       )
     } catch (e) {
       retryConnection()

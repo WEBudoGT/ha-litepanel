@@ -1,3 +1,9 @@
+# 0.5.6
+
+- Preview vertical blind positions while dragging and send a single command on release.
+- Show a blinking direction arrow while blinds open or close.
+- Advance large media players once per second locally and sync progress with Home Assistant playback events.
+
 # 0.5.5
 
 - Give the vertical blinds card a full-height position slider without buttons.

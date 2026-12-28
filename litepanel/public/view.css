@@ -804,6 +804,21 @@ body.viewer {
   font-weight: bold;
   color: var(--text);
 }
+.lp-motion {
+  color: var(--active);
+  margin-right: 0.3em;
+  animation: blind-direction 1s step-end 90;
+}
+@keyframes blind-direction {
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp-motion {
+    animation: none;
+  }
+}
 .lp .lp-tall .lp-name {
   white-space: nowrap;
   overflow: hidden;

@@ -36,6 +36,9 @@ the results to match the card. [See the entity picker](docs/entity-picker.png).
 
 Search **Cards** for **Blinds** to add a Cover card. Choose the
 [wide buttons or vertical position slider](docs/blinds.png).
+Release the slider to send the target position. A [direction arrow](docs/blinds-moving.png)
+shows which way the blind is moving.
+
 If a field fails validation when saving, the editor opens the affected page,
 [highlights the card and focuses the field](docs/save-error.png).
 

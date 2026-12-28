@@ -25,6 +25,10 @@ export function project(entity: any): State {
       if (typeof a[k] === 'string') s[k] = a[k].slice(0, 160)
     for (const k of ['media_duration', 'media_position'])
       if (Number.isFinite(a[k]) && a[k] >= 0) s[k] = Math.floor(a[k])
+    if (s.media_position != null && typeof a.media_position_updated_at === 'string') {
+      const at = Date.parse(a.media_position_updated_at)
+      if (Number.isFinite(at)) s.media_position_updated_at = at
+    }
   }
   if (domain === 'light')
     s.dimmable = Array.isArray(a.supported_color_modes)

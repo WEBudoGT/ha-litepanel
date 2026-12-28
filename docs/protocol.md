@@ -1,7 +1,7 @@
 # WebSocket protocol v1
 
 Load `GET /d/<slug>` over HTTP or HTTPS, then open the same origin at
-`/d/<slug>/ws?v=0.5.5&receipts=1` using ws or wss. The v field identifies
+`/d/<slug>/ws?v=0.5.6&receipts=1` using ws or wss. The v field identifies
 the client in Diagnostics. The receipts flag enables delivery tracking.
 Supply the browser Origin. Both requests check
 the enabled dashboard, IP/CIDR and optional device cookie. No token or
@@ -74,6 +74,14 @@ media_position in whole seconds, volume_level from 0 to 1 and boolean
 is_volume_muted. A read grant covers these fields even on compact cards.
 Artwork, media_content_id and source lists are excluded.
 
+For a position with a valid Home Assistant timestamp, the viewer also
+receives `media_position_updated_at` (Unix milliseconds) and
+`media_position_age_ms` (nonnegative age at send time). The age lets
+the viewer account for elapsed playback even if its clock differs from
+the server's. Without a timestamp the viewer measures from receipt.
+Only visible large players advance the display locally while playing.
+The estimate stops at the reported duration and never triggers a poll.
+
 ## Client messages
 
 ```json
@@ -113,6 +121,11 @@ The server maps a set_cover_position value to the position service argument.
 Zero fully closes the cover and 100 fully opens it. A successful ack
 releases the controls so a moving cover can be stopped from the wide card.
 Only reported current_position updates move the confirmed slider position.
+During a drag the vertical card previews the target locally. It sends
+one set_cover_position on release if the target differs from the reported
+position. Canceled drags send no action. The arrow uses opening or closing
+events when available. A requested direction expires after 30 seconds
+without a movement report and clears earlier on arrival or command failure.
 
 Media commands accept no value. Each service needs a matching feature
 and grant. Volume steps require VOLUME_STEP or VOLUME_SET. For volume_mute

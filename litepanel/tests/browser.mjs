@@ -328,6 +328,58 @@ try {
     'Page 2 of 3, Music'
   )
   assert.equal(otherReconnects, 0)
+  // Only the tablet clock jumps. No polling or extra service calls should
+  // be needed to advance the timeline between HA samples.
+  const mediaId = 'media_player.estudio'
+  const media = tablet.locator('.lp-large')
+  const elapsed = media.locator('.lp-times span').first()
+  const countBeforePlayback = f.m.calls.length
+  f.m.update(mediaId, 'playing', { media_position: 60, media_duration: 100 })
+  await elapsed.getByText('1:00').waitFor()
+  await tablet.clock.fastForward(1000)
+  assert.equal(await elapsed.textContent(), '1:01')
+  await tablet.clock.fastForward(3000)
+  assert.equal(await elapsed.textContent(), '1:04')
+  assert.ok(
+    parseFloat(await media.locator('.lp-progress > div').evaluate((n) => n.style.width)) >= 64
+  )
+  f.m.update(mediaId, 'playing', { volume_level: 0.49 })
+  await media.getByText('49%').waitFor()
+  assert.equal(await elapsed.textContent(), '1:04')
+  f.m.update(mediaId, 'paused', { media_position: 70 })
+  await media.getByText('paused', { exact: true }).waitFor()
+  await tablet.clock.fastForward(2000)
+  assert.equal(await elapsed.textContent(), '1:10')
+  f.m.update(mediaId, 'buffering')
+  await media.getByText('buffering', { exact: true }).waitFor()
+  await tablet.clock.fastForward(1000)
+  assert.equal(await elapsed.textContent(), '1:10')
+  f.m.update(mediaId, 'playing')
+  await media.getByText('playing', { exact: true }).waitFor()
+  await tablet.clock.fastForward(1000)
+  assert.equal(await elapsed.textContent(), '1:11')
+  f.m.update(mediaId, 'playing', {
+    media_position: 20,
+    media_position_updated_at: new Date(Date.now() - 5000).toISOString()
+  })
+  await elapsed.getByText('0:25').waitFor()
+  f.m.update(mediaId, 'playing', { media_position_updated_at: new Date().toISOString() })
+  await elapsed.getByText('0:20').waitFor()
+  f.m.update(mediaId, 'playing', { media_position: 99, media_position_updated_at: null })
+  await elapsed.getByText('1:39').waitFor()
+  await tablet.clock.fastForward(3000)
+  assert.equal(await elapsed.textContent(), '1:40')
+  f.m.update(mediaId, 'playing', { media_title: 'New track', media_position: 0 })
+  await media.getByText('New track').waitFor()
+  assert.equal(await elapsed.textContent(), '0:00')
+  assert.equal(f.m.calls.length, countBeforePlayback)
+  f.m.update(mediaId, 'paused', {
+    media_title: 'Luz de tarde',
+    media_position: 76,
+    media_duration: 223,
+    volume_level: 0.35
+  })
+  await elapsed.getByText('1:16').waitFor()
   await tabletContext.close()
   await setLevel(95)
   await pendant.getByText('37%').waitFor()
@@ -436,13 +488,59 @@ try {
   assert.equal(await position.inputValue(), '65')
   await blinds.getByText('65%').waitFor()
   await view.screenshot({ path: 'test-results/blinds.png' })
+  // Firefox variants may emit change while the user is still holding the thumb.
+  const motion = blinds.locator('.lp-motion')
+  const coverCalls = f.m.calls.length
+  const legacyDrag = () =>
+    position.evaluate((input) => {
+      input.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      for (const n of [70, 80, 90]) {
+        input.value = n
+        input.dispatchEvent(new Event('input'))
+        input.dispatchEvent(new Event('change'))
+      }
+    })
+  await legacyDrag()
+  await blinds.getByText('90%').waitFor()
+  await view.waitForTimeout(300)
+  assert.equal(f.m.calls.length, coverCalls)
+  assert.equal(await motion.isVisible(), false)
+  await position.dispatchEvent('touchcancel')
+  await blinds.getByText('65%').waitFor()
+  await view.mouse.up()
+  assert.equal(f.m.calls.length, coverCalls)
+  f.m.states.get('cover.shades').silent = true
+  await legacyDrag()
+  f.m.update('cover.shades', 'open', { current_position: 69 })
+  await wideBlinds.getByText('open · 69%').waitFor()
+  assert.equal(await position.inputValue(), '90')
+  assert.equal(f.m.calls.length, coverCalls)
+  await view.evaluate(() => window.dispatchEvent(new MouseEvent('mouseup')))
+  await motion.waitFor()
+  await blinds.locator('input:enabled').waitFor()
+  assert.equal(f.m.calls.length, coverCalls + 1)
+  assert.deepEqual(f.m.calls.at(-1).service_data, { position: 90 })
+  assert.equal(await motion.getAttribute('aria-label'), 'Opening')
+  assert.equal(await motion.evaluate((n) => getComputedStyle(n).animationName), 'blind-direction')
+  f.m.states.get('cover.shades').silent = false
+  f.m.update('cover.shades', 'opening', { current_position: 74 })
+  await blinds.getByText('74%').waitFor()
+  await view.screenshot({ path: 'test-results/blinds-moving.png' })
+  f.m.update('cover.shades', 'closing', { current_position: 72 })
+  await blinds.getByText('72%').waitFor()
+  assert.equal(await motion.getAttribute('aria-label'), 'Closing')
+  f.m.update('cover.shades', 'open', { current_position: 65 })
+  await motion.waitFor({ state: 'hidden' })
   const knob = await blinds.locator('.lp-thumb').boundingBox()
   const callsBefore = f.m.calls.length
   await swipe(knob.x + knob.width / 2, knob.y + knob.height / 2, 0, 50)
-  await view.waitForFunction(() => Number(document.querySelector('.lp-tall input').value) < 65)
+  await view.waitForFunction(
+    () => document.querySelector('.lp-cover:not(.lp-tall) .lp-value').textContent !== 'open · 65%'
+  )
   assert.equal(f.m.calls.length, callsBefore + 1)
   assert.equal(f.m.calls.at(-1).service, 'set_cover_position')
   const level = Number(await position.inputValue())
+  assert.ok(level < 65)
   assert.deepEqual(f.m.calls.at(-1).service_data, { position: level })
   await wideBlinds.getByText('open · ' + level + '%').waitFor()
   assert.equal(await view.locator('#bar').isVisible(), false)

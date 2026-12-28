@@ -111,8 +111,13 @@ and choose **Card → Card size**. Existing cards keep their dimensions.
 * **Vertical · 1 × 2** shows the name, percentage and a position slider
   with no buttons. Use the top and bottom of the slider for full travel.
   The picker lists covers that report a position or support setting one.
-  Drag up to open and down to close. Release to send one command.
-  The percentage then follows the position reported by Home Assistant.
+  Drag up to open and down to close. The percentage previews your target.
+  Release to send one command if the position changed. Canceling a drag
+  sends nothing. The percentage then follows Home Assistant's reports.
+  A blinking arrow points up for opening and down for closing. It shows
+  the requested direction for up to 30 seconds while waiting for movement
+  reports. Home Assistant's reported direction takes precedence.
+  With reduced motion enabled, the arrow stays steady.
   The thumb stays hidden when the position is unknown.
 
 Grant **Set cover position** under **Card** or **Access** to enable
@@ -131,10 +136,13 @@ speakers can only control power.
 
 Select **Large · 2 × 2** to add the player name, playback state, title,
 artist, album, volume and progress. Custom sizes show details when both
-dimensions are at least two cells. Progress reflects the most recent
-position and duration sent by Home Assistant. Some integrations omit these
-fields or send them only when playback changes. The viewer does not
-stream media, fetch artwork or poll the player. Unsupported or ungranted
+dimensions are at least two cells. When Home Assistant supplies a position
+and duration, the viewer advances progress locally once per second during
+playback. It uses the position timestamp when available and otherwise
+starts from the time the update arrived. Progress freezes on pause or
+buffering and resyncs on a seek, track change or new position report.
+Changing volume or mute alone keeps the clock running.
+The viewer does not stream media, fetch artwork or poll the player. Unsupported or ungranted
 actions are disabled. Mute requires a known mute state.
 
 ## Authorize a tablet

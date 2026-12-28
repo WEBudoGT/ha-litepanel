@@ -153,7 +153,11 @@ export function panel(ha: HA, opts: Options) {
   function stateFor(doc: Dashboard, id: string, s: State) {
     const r = doc.entities[id]
     if (!r.sensitive && risky(id, ha.info.get(id))) return { state: 'restricted', actions: [] }
-    return { ...s, actions: available(id, s).filter((a) => r.actions.includes(a)) }
+    const state: State = { ...s, actions: available(id, s).filter((a) => r.actions.includes(a)) }
+    // A tablet's wall clock may differ from the Home Assistant host.
+    if (s.media_position_updated_at != null)
+      state.media_position_age_ms = Math.max(0, Date.now() - s.media_position_updated_at)
+    return state
   }
   function snapshot(c: Client) {
     if (!c.doc) return send(c, { type: 'catalog', online: ha.online, items: ha.catalog() })

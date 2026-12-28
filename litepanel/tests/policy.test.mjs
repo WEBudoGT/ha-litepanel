@@ -51,6 +51,19 @@ test('media projection limits text and drops content IDs, artwork and invalid re
     media_duration: 72
   })
 })
+test('media timestamps are normalized to milliseconds only for valid positions', () => {
+  const projectAt = (at, position = 30) =>
+    project({
+      entity_id: 'media_player.demo',
+      state: 'playing',
+      attributes: { media_position: position, media_position_updated_at: at }
+    })
+  const at = '2026-12-28T10:23:45.678900+00:00'
+  assert.equal(projectAt(at).media_position_updated_at, Date.UTC(2026, 11, 28, 10, 23, 45, 678))
+  assert.equal(projectAt(at, -1).media_position_updated_at, undefined)
+  assert.equal(projectAt('invalid').media_position_updated_at, undefined)
+  assert.equal(projectAt(123).media_position_updated_at, undefined)
+})
 test('media commands require a grant and current HA feature, with server-derived mute state', () => {
   const id = 'media_player.desk',
     meta = { platform: 'test' }
