@@ -1,7 +1,7 @@
 # WebSocket protocol v1
 
 Load `GET /d/<slug>` over HTTP or HTTPS, then open the same origin at
-`/d/<slug>/ws?v=0.2.0` using ws or wss. The optional v field identifies
+`/d/<slug>/ws?v=0.3.0` using ws or wss. The optional v field identifies
 the client in Diagnostics. Supply the browser Origin. Both requests check
 the enabled dashboard, IP/CIDR and optional device cookie. No token or
 credential belongs in the URL. Messages are UTF-8 JSON objects.
@@ -63,7 +63,14 @@ unsupported argument may reject a command.
 An ack confirms the HA service result only. State frames may arrive before
 an ack. The viewer tracks both and never changes device state optimistically.
 It clears pending indicators on failure, disconnect or a 15-second timeout.
-A missing state event can lead to a timeout even for an accepted command.
+For brightness, the viewer skips the current level on an already lit lamp.
+It accepts a reported on-state within two brightness units of the request.
+For coarser steps it allows 500 ms for a changed reading closer to the
+target and within 13 units (about 5%) to settle. The reported level always
+determines the displayed state.
+If no qualifying update arrives within four seconds after a successful
+brightness acknowledgement, the card releases the controls and reports
+the missing update. Later state events continue to update the card.
 Retries apply to the connection only. The server speaks native ping/pong.
 
 ## Internal connections

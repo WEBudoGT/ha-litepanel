@@ -11,6 +11,9 @@
   function set(el, text) {
     if (el.textContent !== String(text)) el.textContent = text
   }
+  function brightnessPercent(level) {
+    return Math.max(1, Math.round((level * 100) / 255))
+  }
   function each(list, fn) {
     for (var i = 0; i < list.length; i++) fn(list[i], i)
   }
@@ -68,7 +71,7 @@
             })
           } else
             ctx.build(
-              { type: 'status', entity: id, icon: 'status' },
+              { type: id.indexOf('light.') === 0 ? 'light' : 'status', entity: id },
               node('section', box, 'lp-card')
             )
         })
@@ -141,20 +144,31 @@
     function watch(id, fn) {
       ;(watchers[id] || (watchers[id] = [])).push(fn)
     }
-    function bind(c, box) {
+    function bind(c, box, ctx) {
       var id = c.entity,
-        rule = d.entities[id] || { actions: [] }
-      var head = node('div', box, 'lp-head')
-      var icon = node('img', head, 'lp-icon')
+        rule = d.entities[id] || { actions: [] },
+        name = c.name || id.split('.')[1].replace(/_/g, ' '),
+        light = id.indexOf('light.') === 0,
+        head = node('div', box, 'lp-head'),
+        toggle,
+        powerAction
+      if (has('turn_on') || has('turn_off')) {
+        toggle = node('button', head, 'lp-power')
+        toggle.disabled = true
+        toggle.onclick = function () {
+          if (powerAction) action(powerAction)
+        }
+      }
+      var icon = node('img', toggle || head, 'lp-icon')
       icon.alt = ''
-      icon.src = icons + (c.icon || c.type) + '.svg'
-      node('span', head, '', c.name || id.split('.')[1].replace(/_/g, ' '))
+      icon.src = icons + (c.icon || (light ? 'light' : c.type)) + '.svg'
+      node('span', head, 'lp-name', name)
       var value = node('strong', box, 'lp-value', '—')
       var row = node('div', box, 'lp-row'),
         controls = [],
         current = {}
       function action(key, v) {
-        if (pending[id] === 'Waiting…' || !send) return
+        if (pending[id] === true || !send) return
         send(id, key, v)
       }
       function has(key) {
@@ -172,32 +186,60 @@
         controls.push({ el: b, key: key })
         return b
       }
-      var toggle
-      if (has('turn_on') || has('turn_off')) {
-        toggle = button('Power', has('turn_on') ? 'turn_on' : 'turn_off', function () {
-          action(
-            current.state === 'on' && has('turn_off')
-              ? 'turn_off'
-              : has('turn_on')
-                ? 'turn_on'
-                : 'turn_off'
-          )
-        })
-      }
       var range,
         rangeKey,
+        dimmer,
+        confirmedLabel,
+        adjusting = false,
         limits = rule.limits || {}
+      function showLevel() {
+        var n = Number(range.value)
+        var percent = (dimmer ? brightnessPercent(n) : n) + '%'
+        var span = Number(range.max) - Number(range.min)
+        range.style.setProperty('--fill', (span ? ((n - range.min) * 100) / span : 100) + '%')
+        range.setAttribute('aria-valuetext', percent)
+        set(value, adjusting ? 'Set to ' + percent : confirmedLabel)
+      }
+      function resetRange() {
+        adjusting = false
+        range.value = current[rangeKey] || range.min
+        showLevel()
+      }
+      function expand(open) {
+        row.hidden = !open
+        dimmer.setAttribute('aria-expanded', String(open))
+        ctx.refit()
+      }
       if (has('brightness') || has('percentage')) {
         rangeKey = has('brightness') ? 'brightness' : 'percentage'
+        if (rangeKey === 'brightness') {
+          dimmer = node('button', head, 'lp-dimmer')
+          dimmer.setAttribute('aria-label', 'Brightness for ' + name)
+          dimmer.title = 'Brightness'
+          dimmer.disabled = true
+          var sun = node('img', dimmer)
+          sun.src = icons + 'brightness.svg'
+          sun.alt = ''
+          dimmer.onclick = function () {
+            expand(row.hidden)
+          }
+          row.hidden = true
+          dimmer.setAttribute('aria-expanded', 'false')
+        }
         range = node('input', row)
         range.disabled = true
         range.type = 'range'
-        range.setAttribute('aria-label', rangeKey)
+        range.setAttribute('aria-label', (dimmer ? 'Brightness' : 'Speed') + ' for ' + name)
         range.min = limits['min_' + rangeKey] || 1
         range.max = limits['max_' + rangeKey] || (rangeKey === 'brightness' ? 255 : 100)
+        range.oninput = function () {
+          adjusting = true
+          showLevel()
+        }
+        range.onblur = range.ontouchcancel = resetRange
         range.onchange = function () {
           var n = Number(range.value)
-          range.value = current[rangeKey] || range.min
+          resetRange()
           action(rangeKey, n)
         }
         controls.push({ el: range, key: rangeKey })
@@ -219,19 +261,22 @@
         adjust(1)
       })
       var note = node('small', box, 'lp-note')
+      note.setAttribute('role', 'status')
       watch(id, function (s) {
         current = s
         var on = s.state === 'on',
-          busy = pending[id] === 'Waiting…',
+          busy = pending[id] === true,
           unavailable =
             s.state === 'unavailable' ||
+            s.state === 'restricted' ||
             (s.state === 'unknown' && !/^(button|input_button|scene|script)\./.test(id))
         box.className = 'lp-card' + (on ? ' is-on' : '') + (unavailable ? ' unavailable' : '')
+        box.setAttribute('aria-busy', String(busy))
         var v = s.state
         if (c.precision !== undefined && v !== '' && isFinite(v)) v = Number(v).toFixed(c.precision)
         var label = v + (unavailable ? '' : c.unit !== undefined ? c.unit : s.unit || '')
         if (!unavailable && s.brightness != null && on)
-          label += ' · ' + Math.round((s.brightness * 100) / 255) + '%'
+          label += ' · ' + brightnessPercent(s.brightness) + '%'
         if (!unavailable && s.percentage != null && on) label += ' · ' + s.percentage + '%'
         if (!unavailable && s.temperature != null)
           label = v + ' · ' + s.temperature + (s.unit || '°')
@@ -240,10 +285,25 @@
         if (s.current_position != null) label += ' · ' + s.current_position + '%'
         if (c.type === 'binary_sensor' && s.state === 'off') label = 'Inactive'
         if (c.type === 'binary_sensor' && on) label = 'Active'
-        set(value, label)
-        if (toggle)
-          set(toggle, on && has('turn_off') ? 'Turn off' : has('turn_on') ? 'Turn on' : 'Turn off')
-        if (range) range.value = s[rangeKey] || range.min
+        confirmedLabel = label
+        if (!range) set(value, label)
+        if (toggle) {
+          powerAction = on ? 'turn_off' : 'turn_on'
+          toggle.disabled =
+            !send ||
+            busy ||
+            unavailable ||
+            !has(powerAction) ||
+            !!(s.actions && s.actions.indexOf(powerAction) === -1)
+          toggle.setAttribute('aria-pressed', String(on))
+          toggle.setAttribute('aria-label', 'Power for ' + name)
+          toggle.title = on ? 'Switch off' : 'Switch on'
+        }
+        if (dimmer) {
+          dimmer.disabled = unavailable || !!(s.actions && s.actions.indexOf('brightness') === -1)
+          if (dimmer.disabled && !row.hidden) expand(false)
+        }
+        if (range && (!adjusting || unavailable)) resetRange()
         each(controls, function (o) {
           o.el.disabled =
             !!busy || unavailable || !send || (s.actions && s.actions.indexOf(o.key) === -1)
@@ -266,10 +326,10 @@
                 limits.max_temperature == null ? 28 : limits.max_temperature
               )
         }
-        set(note, pending[id] || '')
+        set(note, busy ? '' : pending[id] || '')
       })
     }
-    function build(c, box) {
+    function build(c, box, item) {
       if (c.font) box.style.fontSize = c.font + 'px'
       if (c.color) box.style.setProperty('--accent', c.color)
       if (!c.entity && !builders[c.type]) {
@@ -283,8 +343,12 @@
         clock: function (f) {
           clocks.push(f)
         },
-        build: build,
-        bind: bind
+        build: function (child, target) {
+          build(child, target, item)
+        },
+        refit: function () {
+          queueFit(item)
+        }
       })
     }
     each(d.pages[page].cards, function (c, i) {
@@ -299,7 +363,7 @@
       }
       var holder = node('div', frame, 'lp-fit'),
         item = { holder: holder, box: node('section', holder, 'lp-card') }
-      build(c, item.box)
+      build(c, item.box, item)
       var ids = (c.items || []).slice()
       if (c.entity) ids.push(c.entity)
       each(ids, function (id) {
@@ -322,8 +386,12 @@
     if (clocks.length) tick()
     function update(id, s) {
       cache[id] = s
+      if (pending[id] !== true) delete pending[id]
+      paint(id)
+    }
+    function paint(id) {
       each(watchers[id] || [], function (f) {
-        f(s)
+        f(cache[id])
       })
     }
     return {
@@ -334,7 +402,7 @@
       },
       mark: function (id, msg) {
         pending[id] = msg
-        if (cache[id]) update(id, cache[id])
+        if (cache[id]) paint(id)
       },
       destroy: function () {
         clearTimeout(timer)
@@ -349,7 +417,6 @@
   var d = JSON.parse(root.getAttribute('data-config')),
     status = document.getElementById('connection'),
     bar = document.getElementById('bar'),
-    showHeader = document.getElementById('show-header'),
     tabs = document.getElementById('tabs'),
     currentPage = 0,
     gesture,
@@ -383,7 +450,7 @@
     display = render(root, d, n, send, page, '../icons/')
     fit()
     for (var id in states) display.update(id, states[id])
-    for (var key in requests) display.mark(requests[key].id, 'Waiting…')
+    for (var key in requests) display.mark(requests[key].id, true)
     each(tabs.children, function (el, i) {
       el.className = i === n ? 'current' : ''
       if (i === n) {
@@ -399,17 +466,27 @@
   }
   function setHeader(hidden) {
     bar.hidden = hidden
-    showHeader.hidden = !hidden
     document.body.classList.toggle('header-hidden', hidden)
     fit()
   }
   document.getElementById('hide-header').onclick = function () {
     setHeader(true)
-    showHeader.focus()
   }
-  showHeader.onclick = function () {
-    setHeader(false)
-    document.getElementById('hide-header').focus()
+  // Desktop users can make the same downward swipe with a mouse.
+  var mouseStart
+  root.addEventListener('mousedown', function (event) {
+    if (bar.hidden && event.button === 0 && event.target.tagName !== 'INPUT')
+      mouseStart = { x: event.clientX, y: event.clientY }
+  })
+  window.addEventListener('mouseup', function (event) {
+    if (!mouseStart) return
+    var start = mouseStart
+    mouseStart = null
+    if (bar.hidden && isDownSwipe(event.clientX - start.x, event.clientY - start.y))
+      setHeader(false)
+  })
+  function isDownSwipe(dx, dy) {
+    return dy >= 45 && dy > Math.abs(dx) * 1.4
   }
   // Track one finger. Let native inputs keep their own drag gestures.
   root.addEventListener('touchstart', function (event) {
@@ -431,7 +508,7 @@
       if (touch.identifier !== start.id) return
       var dx = touch.clientX - start.x,
         dy = touch.clientY - start.y
-      if (bar.hidden && dy >= 45 && dy > Math.abs(dx) * 1.4) {
+      if (bar.hidden && isDownSwipe(dx, dy)) {
         event.preventDefault()
         setHeader(false)
       } else if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.4) {
@@ -445,9 +522,9 @@
     var r = requests[key]
     if (!r) return
     clearTimeout(r.timer)
+    clearTimeout(r.settle)
     delete requests[key]
     display.mark(r.id, msg)
-    if (msg) status.textContent = msg
   }
   function send(id, action, value) {
     if (!online || !socket || socket.readyState !== 1) {
@@ -455,19 +532,42 @@
       return
     }
     if (action === 'set_temperature' && states[id].temperature === value) return
+    var previous = states[id]
+    if (action === 'brightness' && previous.state === 'on' && previous.brightness === value) return
     var key = ++serial
     requests[key] = {
       id: id,
       action: action,
       value: value,
+      previous: previous,
       timer: setTimeout(function () {
         finish(key, 'No confirmation')
       }, 15000)
     }
-    display.mark(id, 'Waiting…')
+    display.mark(id, true)
     socket.send(
       JSON.stringify({ type: 'action', id: id, requestId: key, action: action, value: value })
     )
+  }
+  function checkBrightness(key, r, s) {
+    clearTimeout(r.settle)
+    r.confirmed = false
+    if (s.state !== 'on' || typeof s.brightness !== 'number') return
+    // Percentage-based hardware can round a requested 0–255 level.
+    var distance = Math.abs(s.brightness - r.value)
+    if (distance <= 2) {
+      r.confirmed = true
+      return
+    }
+    // Coarser dimmers and fades may emit several levels. Keep the actual
+    // device reading when it settles closer to the target.
+    var before = r.previous.state === 'on' ? r.previous.brightness : 0
+    if (typeof before === 'number' && distance <= 13 && distance < Math.abs(before - r.value)) {
+      r.settle = setTimeout(function () {
+        r.confirmed = true
+        if (r.ack) finish(key, '')
+      }, 500)
+    }
   }
   function update(id, s) {
     states[id] = s
@@ -475,6 +575,11 @@
     for (var key in requests) {
       var r = requests[key]
       if (r.id !== id) continue
+      if (r.action === 'brightness') {
+        checkBrightness(key, r, s)
+        if (r.confirmed && r.ack) finish(key, '')
+        continue
+      }
       if (s.state === 'unavailable' || s.state === 'unknown' || s.state === 'restricted') continue
       var expected = {
         turn_on: 'on',
@@ -491,10 +596,7 @@
           : expected
             ? s.state === expected
             : true
-      if (r.confirmed && r.ack) {
-        finish(key, '')
-        health(true)
-      }
+      if (r.confirmed && r.ack) finish(key, '')
     }
   }
   function health(ok) {
@@ -522,9 +624,17 @@
       if (!r) return
       r.ack = true
       if (!m.ok) finish(m.requestId, 'Command failed')
-      else if (r.confirmed) {
-        finish(m.requestId, '')
-        health(true)
+      else if (r.confirmed) finish(m.requestId, '')
+      else if (r.action === 'brightness') {
+        clearTimeout(r.timer)
+        r.timer = setTimeout(function () {
+          var last = states[r.id]
+          var changed =
+            last.state === 'on' &&
+            typeof last.brightness === 'number' &&
+            last.brightness !== r.previous.brightness
+          finish(m.requestId, changed ? 'Level differs from request' : 'No level update')
+        }, 4000)
       }
     } else if (m.type === 'changed') {
       stopped = true
@@ -536,7 +646,7 @@
       (location.protocol === 'https:' ? 'wss://' : 'ws://') +
         location.host +
         location.pathname +
-        '/ws?v=0.2.0'
+        '/ws?v=0.3.0'
     )
     socket.onmessage = receive
     socket.onclose = function (e) {

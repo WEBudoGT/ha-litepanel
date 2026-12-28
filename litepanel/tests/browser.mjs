@@ -9,8 +9,12 @@ const livingRoom = f.app.store.rows.get('living-room')
 const twoPages = structuredClone(livingRoom.doc)
 twoPages.pages.push({
   name: 'Details',
-  cards: [{ type: 'text', x: 0, y: 0, w: 2, h: 1, text: 'Second dashboard page' }]
+  cards: [
+    { type: 'text', x: 0, y: 0, w: 2, h: 1, text: 'Second dashboard page' },
+    { type: 'light', x: 2, y: 0, w: 2, h: 2, entity: 'light.corner', name: 'Corner lamp' }
+  ]
 })
+twoPages.entities['light.corner'] = { actions: [] }
 f.app.store.save(twoPages, livingRoom.doc.id, livingRoom.rev)
 try {
   const context = await browser.newContext({
@@ -63,16 +67,65 @@ try {
   await climate.getByText(/22°/).waitFor()
   assert.equal(f.m.calls.at(-1).service_data.temperature, 22)
   const pendant = view.locator('.lp-card').filter({ hasText: 'Pendant' })
-  await pendant.getByText('Turn off').tap()
-  await pendant.getByText('Turn on').waitFor()
+  const power = pendant.getByRole('button', { name: 'Power for Pendant' })
+  const brightness = pendant.getByRole('button', { name: 'Brightness for Pendant' })
+  const range = pendant.getByRole('slider')
+  const lamp = f.m.states.get('light.pendant')
+  assert.equal(await view.getByText(/^Turn (on|off)$/i).count(), 0)
+  assert.equal(await range.count(), 0)
+  await power.tap()
+  await pendant.locator('[aria-pressed="false"]:enabled').waitFor()
   assert.equal(f.m.calls.at(-1).service, 'turn_off')
-  f.m.states.get('light.pendant').fail = true
-  await pendant.getByText('Turn on').click()
+  lamp.fail = true
+  await power.click()
   await pendant.getByText('Command failed').waitFor()
   assert.equal(await pendant.locator('strong').textContent(), 'off')
-  f.m.states.get('light.pendant').fail = false
-  await pendant.getByText('Turn on').click()
-  await pendant.getByText('Turn off').waitFor()
+  lamp.fail = false
+  await power.click()
+  await pendant.locator('[aria-pressed="true"]:enabled').waitFor()
+  assert.equal(await range.count(), 0)
+  await brightness.tap()
+  await range.waitFor()
+  await view.screenshot({ path: 'test-results/dimmer.png' })
+  async function setLevel(level) {
+    await range.evaluate((input, value) => {
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+      input.dispatchEvent(new Event('change'))
+    }, level)
+  }
+  const calls = f.m.calls.length
+  await setLevel(170)
+  await setLevel(130)
+  await pendant.getByText('on · 51%', { exact: true }).waitFor()
+  assert.equal(f.m.calls.length, calls + 1)
+  assert.equal(f.m.calls.at(-1).service_data.brightness, 130)
+  lamp.silent = true
+  await setLevel(178)
+  await pendant.locator('input:disabled').waitFor()
+  assert.equal(await pendant.locator('strong').textContent(), 'on · 51%')
+  f.m.update('light.pendant', 'on', { brightness: 176 })
+  await pendant.locator('input:enabled').waitFor()
+  assert.equal(await range.inputValue(), '176')
+  assert.equal(await pendant.locator('strong').textContent(), 'on · 69%')
+  await setLevel(82)
+  await pendant.locator('input:disabled').waitFor()
+  f.m.update('light.pendant', 'on', { brightness: 76 })
+  await pendant.locator('input:enabled').waitFor()
+  assert.equal(await range.inputValue(), '76')
+  await setLevel(95)
+  await pendant.getByText('No level update').waitFor({ timeout: 6000 })
+  assert.equal(await range.inputValue(), '76')
+  f.m.update('light.pendant', 'on', { brightness: 95 })
+  await pendant.getByText('No level update').waitFor({ state: 'hidden' })
+  lamp.silent = false
+  lamp.fail = true
+  await setLevel(160)
+  await pendant.getByText('Command failed').waitFor()
+  assert.equal(await range.inputValue(), '95')
+  lamp.fail = false
+  await brightness.tap()
+  await range.waitFor({ state: 'hidden' })
   f.m.update('sensor.humidity', '42')
   await view.getByText('42%').waitFor()
   for (const s of f.m.server.clients) s.terminate()
@@ -98,18 +151,32 @@ try {
       })
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   }
+  await brightness.tap()
+  const slider = await range.boundingBox()
+  const priorCalls = f.m.calls.length
+  await swipe(slider.x + slider.width * 0.37, slider.y + slider.height / 2, slider.width * 0.4, 0)
+  await pendant.locator('input:enabled').waitFor()
+  assert.equal(f.m.calls.length, priorCalls + 1)
+  assert.ok(f.m.calls.at(-1).service_data.brightness > 140)
+  await brightness.tap()
   await view.getByRole('button', { name: 'Hide header' }).tap()
   await view.locator('#bar').waitFor({ state: 'hidden' })
+  assert.equal(await view.locator('#show-header').count(), 0)
   assert.equal((await view.locator('#panel').boundingBox()).height, 800)
   await swipe(360, 90, -210, 0)
   await view.getByText('Second dashboard page').waitFor()
+  assert.equal(await view.locator('.lp-power,.lp-dimmer').count(), 0)
   await swipe(140, 90, 210, 0)
   await pendant.waitFor()
+  await range.waitFor({ state: 'hidden' })
   await swipe(140, 90, 0, 150)
   await view.locator('#bar').waitFor()
   assert.equal((await view.locator('#panel').boundingBox()).height, 742)
   await view.getByRole('button', { name: 'Hide header' }).click()
-  await view.getByRole('button', { name: 'Show header' }).click()
+  await view.mouse.move(150, 90)
+  await view.mouse.down()
+  await view.mouse.move(150, 220)
+  await view.mouse.up()
   await view.locator('#bar').waitFor()
   await view.setViewportSize({ width: 480, height: 330 })
   await view.waitForFunction(() => {
@@ -160,6 +227,7 @@ try {
   await editor.getByText('Save dashboard', { exact: true }).click()
   await editor.getByText('Dashboard saved').waitFor()
   assert.equal(f.app.store.rows.get('my-home').doc.theme, 'sage')
+  assert.equal(f.app.store.rows.get('my-home').doc.pages[0].cards[0].type, 'light')
   assert.deepEqual(f.app.store.rows.get('my-home').doc.entities['light.pendant'].actions, [
     'turn_on'
   ])

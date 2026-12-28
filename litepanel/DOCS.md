@@ -39,8 +39,9 @@ The editor and preview work while the direct viewer is disabled.
 5. Add pages using **＋ Page**. **Edit page** changes the title or removes a
    page. Navigation buttons jump to a chosen page. Check destinations after
    deleting pages. On the viewer, use the tabs or swipe left for the next
-   page and right for the previous page. **Hide header** expands the
-   dashboard. Swipe down on the dashboard or select **Show header** to restore it.
+   page and right for the previous page. Tap the up arrow in the upper
+   right to hide the header. Swipe down on the dashboard to restore it.
+   With a mouse, drag down on the dashboard.
 6. Try **Style** for live previews of ha-dark, daylight, glass, hearth,
    ink, sage, soft, bauhaus and terminal. Selecting a base replaces overrides.
    Name a custom style and adjust six colors, type size, radius, spacing or
@@ -55,6 +56,14 @@ The editor and preview work while the direct viewer is disabled.
 8. **Review & save** lists all readable entities, writable actions, ranges,
    devices and network grants. Select **Save dashboard** to persist.
    Changes disconnect affected viewers immediately. Save before leaving.
+
+## Use the light controls
+
+Tap the bulb to switch a light on or off. The icon uses the active color
+when the light is on. Tap the brightness icon on the right to open or
+close the dimmer. Drag the slider to preview a level and release to send
+one request. The card then shows the level reported by Home Assistant.
+The fan and switch icons also control power. Read-only icons display state.
 
 ## Authorize a tablet
 
@@ -149,9 +158,10 @@ battery temperature, memory pressure and sustained idle CPU on real hardware.
 * **Offline** — Check Diagnostics for HA activity and connection errors.
   Restarting Core causes a reconnect and fresh snapshot. Refresh an editor
   tab after restarting the app. No commands are queued for replay.
-* **No confirmation** — Check the physical device and HA state first.
-  A service result alone does not confirm a physical change. Some devices
-  round requested levels, delay updates or emit no state change.
+* **No level update** or **No confirmation** — Check the physical device
+  and its HA state. A service response can arrive before a device reports
+  its new level. The viewer keeps the last reported state and accepts late
+  updates. Dimmers may round the requested level to a supported step.
 * **Restricted or missing entity** — Check registry permissions and review
   sensitive access. Refresh discovery by reconnecting the app after
   renaming devices, changing areas or adding registry entries.

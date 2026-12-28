@@ -479,7 +479,7 @@ function results() {
       : config.types.map((type) => ({ type, name: prettify(type) }))
   for (const item of items) {
     const { id, name } = item,
-      type = item.type || auto(id)
+      type = id ? auto(id) : item.type
     if (!(name + ' ' + (id || '')).toLowerCase().includes(query)) continue
     if (id && Object.keys(filters).some((k) => filters[k] && filters[k] !== item[k])) continue
     const b = btn(p, '', () => add(type, id), 'entry')
