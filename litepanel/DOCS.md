@@ -24,7 +24,12 @@ The editor and preview work while the direct viewer is disabled.
 3. Search **Entities**, filter by area, device, domain or availability,
    then drag onto the canvas. On touch, drag by the icon or tap the row
    to insert into free space. **Cards** adds a specific component. Select
-   its entity on the right. Drag a selected card to move it. The corner
+   **Entity** on the right and search by name or ID. Choose a result by
+   tapping it or using the arrow keys and Enter. Escape cancels the search.
+   Choose **None** to clear an existing selection. The list shows compatible
+   entities for each card. For example, **Brightness** lists dimmable lights.
+   **Status**, group members and visibility conditions accept any entity.
+   Drag a selected card to move it. The corner
    handle snaps its size to grid cells. Overlap is possible. Move a card
    or adjust its span if another card is behind it. Use the zoom percentage
    to fit again. Arrows undo and redo edits. The viewer automatically scales
@@ -43,7 +48,8 @@ The editor and preview work while the direct viewer is disabled.
    deleting pages. On the viewer, swipe left for the next page or right
    for the previous one. Tap the up arrow to hide the header. A thin
    line across the top shows one segment per page and highlights the
-   current page. Swipe or drag down outside a slider to restore the header.
+   current page. Tap the small down arrow below that line or swipe or drag
+   down outside a slider to restore the header.
 6. Try **Style** for live previews of ha-dark, daylight, glass, hearth,
    ink, sage, soft, bauhaus and terminal. Selecting a base replaces overrides.
    Name a custom style and adjust six colors, type size, radius, spacing or
@@ -55,16 +61,28 @@ The editor and preview work while the direct viewer is disabled.
    It does not require an IP grant. **YAML** exports a complete draft or
    validates and applies edits to it. Keep exports private because they
    include network rules and device key hashes. Import via **Dashboards**.
-8. **Review & save** lists all readable entities, writable actions, ranges,
-   devices and network grants. Select **Save dashboard** to persist.
+8. **Review & save** shows the dashboard status, allowed addresses and
+   device key requirements. **Edit access** takes you to network settings.
+   Search by entity name or ID, or filter by **Control** and **Read only**.
+   Sensitive or unclassified entities needing approval appear first.
+   Select **Review** to jump to the affected entity. Filters only change
+   the list you see. **Save dashboard** saves the entire dashboard.
+   If validation fails on a card, the editor opens its page, outlines
+   the card in red and focuses the first invalid field. Fix that field
+   and review again. The draft keeps your other changes.
    Changes disconnect affected viewers immediately. Save before leaving.
 
-## Lights
+## Lights and switches
 
 Select a light, then choose **Card → Card size**. A compact **1 × 1** light
 has a power icon and a name. Tap the bulb to switch power. A filled bulb
 with rays indicates an active light. The outline indicates an inactive
-light. Read-only icons display state. The fan and switch icons also control power.
+light. Read-only icons display state. The fan icon also controls power.
+
+Switch cards show the name and a toggle. An outlined toggle with the knob
+on the left means off. A filled toggle with the knob on the right means on.
+Tap the icon to change power when permitted. Choosing a custom icon keeps
+a separate switch indicator visible. Unavailable switches show a warning.
 
 Grant **Brightness** to show a slider on a dimmable light. On a **1 × 1**
 card, slide up to brighten and down to dim. On a **2 × 1** card, slide
@@ -82,6 +100,26 @@ to persist the change. The setting defaults to on and affects only that
 card. Other cards for the same light and the wide slider keep working.
 In YAML use `compact_dimmer: false`. Remove the **Brightness** permission
 under **Access** to block brightness commands across the entire dashboard.
+
+## Blinds and shades
+
+Search **Cards** for “blinds” and add **Cover**. Select a cover entity
+and choose **Card → Card size**. Existing cards keep their dimensions.
+
+* **Wide · 2 × 1** shows the device name, state, reported percentage
+  when available and the permitted Open, Stop and Close buttons.
+* **Vertical · 1 × 2** shows the name, percentage and a position slider
+  with no buttons. Use the top and bottom of the slider for full travel.
+  The picker lists covers that report a position or support setting one.
+  Drag up to open and down to close. Release to send one command.
+  The percentage then follows the position reported by Home Assistant.
+  The thumb stays hidden when the position is unknown.
+
+Grant **Set cover position** under **Card** or **Access** to enable
+adjustment on supported devices. This permission allows the full range
+from 0% (closed) to 100% (open), including both endpoints, independently
+of the Open and Close button permissions. All cards for an entity share
+the same grants across the dashboard.
 
 ## Media players
 

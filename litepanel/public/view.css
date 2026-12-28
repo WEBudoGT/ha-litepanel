@@ -83,8 +83,35 @@ body.viewer {
   user-select: none;
   -moz-user-select: none;
 }
+#show-header {
+  display: none;
+  width: 48px;
+  height: 22px;
+  margin: 0 auto;
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  color: #d4e3f3;
+  background: #273648;
+  cursor: pointer;
+}
+#show-header:before {
+  content: '';
+  display: block;
+  width: 7px;
+  height: 7px;
+  margin: 0 auto;
+  border-bottom: 2px solid;
+  border-right: 2px solid;
+  transform: rotate(45deg);
+}
+#show-header:active {
+  color: #5be0c9;
+}
+.header-hidden #show-header {
+  display: block;
+}
 .header-hidden #panel {
-  height: 100vh;
+  height: calc(100vh - 22px);
 }
 .lp-page-strip {
   display: none;
@@ -526,19 +553,19 @@ body.viewer {
 }
 
 /* Keep the name out of the power button's touch target. */
-.lp .lp-light {
+.lp .lp-toggle {
   padding: 0.45em 0.8em;
 }
-.lp .lp-light .lp-power,
+.lp .lp-toggle .lp-power,
 .lp .lp-player button {
   -webkit-tap-highlight-color: transparent;
 }
-.lp .lp-light .lp-head {
+.lp .lp-toggle .lp-head {
   color: var(--text);
   font-size: inherit;
   font-weight: bold;
 }
-.lp .lp-light .lp-name,
+.lp .lp-toggle .lp-name,
 .lp .lp-player .lp-name,
 .lp-track-info > * {
   display: block;
@@ -555,14 +582,14 @@ body.viewer {
   max-width: 100%;
   margin-top: 0.55em;
 }
-.lp .lp-light .lp-head > .lp-icon,
-.lp .lp-light .lp-power {
+.lp .lp-toggle .lp-head > .lp-icon,
+.lp .lp-toggle .lp-power {
   width: 2.7em;
   height: 2.7em;
   margin-right: 0.7em;
   background: var(--inactive);
 }
-.lp .lp-light .lp-head > .lp-icon {
+.lp .lp-toggle .lp-head > .lp-icon {
   padding: 0.56em;
 }
 .lp .lp-compact .lp-head > .lp-icon,
@@ -571,12 +598,28 @@ body.viewer {
   height: 3.1em;
   margin: 0;
 }
-.lp .lp-light.is-on .lp-head > .lp-icon,
-.lp .lp-light.is-on .lp-power {
+.lp .lp-toggle.is-on .lp-head > .lp-icon,
+.lp .lp-toggle.is-on .lp-power {
   background: var(--active);
 }
-.lp .lp-light .lp-power .lp-icon {
+.lp .lp-toggle .lp-power .lp-icon {
   background: transparent;
+}
+/* Include the name in the width measured by the card fitter on small screens. */
+.lp .lp-switch.lp-wide .lp-name {
+  flex: none;
+  max-width: 15em;
+  padding-right: 0.8em;
+}
+.lp-switch-position {
+  flex-shrink: 0;
+  width: 1.8em;
+  background: var(--inactive);
+  border-radius: 50%;
+  margin: 0.3em;
+}
+.is-on .lp-switch-position {
+  background: var(--active);
 }
 .lp-level {
   color: var(--active);
@@ -648,16 +691,16 @@ body.viewer {
   padding: 0;
   border: 0;
 }
-.lp .lp-side-dimmer input[type='range'] {
+.lp .lp-vertical-rail input[type='range'] {
   min-width: 0;
   writing-mode: vertical-lr;
   direction: rtl;
 }
-.lp .lp-side-dimmer input::-webkit-slider-runnable-track {
+.lp .lp-vertical-rail input::-webkit-slider-runnable-track {
   width: 14px;
   height: 100%;
 }
-.lp .lp-side-dimmer .lp-rail input::-webkit-slider-thumb {
+.lp .lp-rail.lp-vertical-rail input::-webkit-slider-thumb {
   margin: 0 0 0 -8px;
 }
 .lp .lp-rail input::-moz-range-thumb {
@@ -707,25 +750,25 @@ body.viewer {
   background: var(--active);
   box-shadow: 0 0 0 3px var(--card);
 }
-.lp .lp-side-dimmer .lp-track {
+.lp .lp-vertical-rail .lp-track {
   margin: auto;
   width: 14px;
   height: 100%;
 }
-.lp-side-dimmer .lp-track:before {
+.lp-vertical-rail .lp-track:before {
   left: 0;
   right: 0;
   top: -15px;
   bottom: -15px;
 }
-.lp-side-dimmer .lp-fill {
+.lp-vertical-rail .lp-fill {
   left: 0;
   top: auto;
   bottom: -15px;
   width: 100%;
   height: calc(15px + var(--fill, 0%));
 }
-.lp-side-dimmer .lp-thumb {
+.lp-vertical-rail .lp-thumb {
   top: auto;
   bottom: var(--fill, 0%);
   margin-bottom: -15px;
@@ -741,6 +784,47 @@ body.viewer {
 }
 .lp-light:not(.is-on) .lp-rail:not(.adjusting) .lp-fill {
   display: none;
+}
+.lp .lp-cover {
+  padding: 0.45em 0.7em;
+}
+.lp .lp-cover .lp-value {
+  font-size: 1.25em;
+}
+.lp .lp-cover .lp-row button {
+  flex: 1;
+  padding: 6px;
+}
+.lp .lp-cover.lp-tall {
+  align-items: center;
+  padding: 0.6em;
+}
+.lp .lp-tall .lp-head {
+  max-width: 100%;
+  font-weight: bold;
+  color: var(--text);
+}
+.lp .lp-tall .lp-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lp .lp-tall .lp-vertical-rail {
+  width: 48px;
+  min-width: 0;
+  min-height: 90px;
+  padding: 15px 0;
+  flex: 1 0 auto;
+}
+.lp .lp-tall .lp-track {
+  flex: none;
+}
+.lp-tall .unknown-position .lp-fill,
+.lp-tall .unknown-position .lp-thumb {
+  display: none;
+}
+.lp-tall input:disabled + .lp-track {
+  opacity: 0.65;
 }
 .lp .lp-player {
   padding: 0.35em;

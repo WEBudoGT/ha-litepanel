@@ -17,15 +17,32 @@ dashboard.entities['light.read_only'] = { actions: [] }
 dashboard.pages.push({
   name: 'More',
   cards: [
+    { type: 'cover', x: 1, y: 0, w: 2, h: 1, entity: 'cover.shades', name: 'Blinds' },
+    { type: 'cover', x: 4, y: 0, w: 1, h: 2, entity: 'cover.shades', name: 'Blinds' },
     { type: 'navigation', page: 1, x: 1, y: 1, w: 2, h: 1, name: 'Back to music' },
+    {
+      type: 'switch',
+      x: 3,
+      y: 0,
+      w: 1,
+      h: 1,
+      entity: 'switch.virtual',
+      icon: 'plug',
+      name: 'Plug'
+    },
     { type: 'light', x: 0, y: 0, w: 1, h: 1, entity: 'light.pendant', compact_dimmer: false }
   ]
 })
+dashboard.entities['switch.virtual'] = { actions: [], sensitive: true }
+dashboard.entities['cover.shades'] = {
+  actions: ['open_cover', 'stop_cover', 'close_cover', 'set_cover_position']
+}
 f.app.store.save(dashboard, livingRoom.doc.id, livingRoom.rev)
 try {
   const errors = [],
     external = [],
     hosts = [new URL(f.admin).host, new URL(f.viewer).host]
+  let expectedFailure
   async function deviceContext() {
     const context = await browser.newContext({
       viewport: { width: 1280, height: 800 },
@@ -49,6 +66,10 @@ try {
         if (!hosts.includes(new URL(ws.url()).host)) external.push(ws.url())
       })
       p.on('response', (r) => {
+        if (expectedFailure && r.status() === 400 && r.url().endsWith('/api/' + expectedFailure)) {
+          expectedFailure = null
+          return
+        }
         if (r.status() >= 400) errors.push(String(r.status()) + ' ' + r.url())
       })
     })
@@ -71,9 +92,70 @@ try {
   await view.goto(f.viewer + '/d/living-room')
   await view.locator('#connection.online').waitFor()
   const strip = view.locator('.lp-page-strip')
+  const expand = view.getByRole('button', { name: 'Show header' })
   assert.equal(await strip.isVisible(), false)
+  assert.equal(await expand.isVisible(), false)
+  const coffee = view.locator('.lp-switch')
+  const coffeePower = coffee.getByRole('button', { name: 'Power for Coffee machine' })
+  assert.equal(await coffee.innerText(), 'Coffee machine')
+  await coffee.locator('[aria-pressed="false"] img[src$="/switch.svg"]').waitFor()
+  await coffeePower.tap()
+  await coffee.locator('[aria-pressed="true"]:enabled img[src$="/switch-on.svg"]').waitFor()
+  assert.equal(await coffee.innerText(), 'Coffee machine')
+  assert.equal(f.m.calls.at(-1).service, 'turn_on')
+  await coffeePower.tap()
+  await coffee.locator('[aria-pressed="false"]:enabled img[src$="/switch.svg"]').waitFor()
+  assert.equal(f.m.calls.at(-1).service, 'turn_off')
+  f.m.update('switch.coffee', 'unavailable')
+  await coffee.getByText('unavailable').waitFor()
+  assert.ok(await coffeePower.isDisabled())
+  f.m.update('switch.coffee', 'off')
+  await coffee.locator('button:enabled').waitFor()
   await view.screenshot({ path: 'test-results/view.png' })
   await editor.screenshot({ path: 'test-results/editor.png' })
+  const review = editor.getByRole('dialog', { name: 'Review permissions' })
+  const grants = review.locator('.review-list li:visible')
+  const findGrant = review.getByRole('searchbox', { name: 'Search permissions' })
+  const saveDashboard = review.getByRole('button', { name: 'Save dashboard' })
+  await editor.click('#save')
+  await review.waitFor()
+  const allGrants = Object.values(dashboard.entities)
+  const writable = allGrants.filter((r) => r.actions.length).length
+  assert.equal(await grants.count(), allGrants.length)
+  assert.ok((await review.innerText()).includes('127.0.0.1'))
+  await review.getByText('Sensitive access approved').waitFor()
+  await review.screenshot({ path: 'test-results/review.png' })
+  await review.getByRole('button', { name: 'Control ' + writable, exact: true }).click()
+  assert.equal(await grants.count(), writable)
+  await findGrant.fill('LIGHT.pen')
+  assert.equal(await grants.count(), 1)
+  await grants.getByText('Brightness 1–255').waitFor()
+  await review.getByRole('button', { name: /^Read only/ }).click()
+  await review.getByText(/No matching entities/).waitFor()
+  await findGrant.fill('')
+  assert.equal(await grants.count(), allGrants.length - writable)
+  await review.getByRole('button', { name: /^All / }).click()
+  await findGrant.fill('shades')
+  await grants.getByText('Position 0–100%').waitFor()
+  await findGrant.fill('')
+  await editor.setViewportSize({ width: 375, height: 667 })
+  await review.screenshot({ path: 'test-results/review-small.png' })
+  assert.ok(
+    await review.evaluate(
+      (n) =>
+        n.scrollWidth <= n.clientWidth &&
+        n.querySelector('.review-body').scrollWidth <= n.querySelector('.review-body').clientWidth
+    )
+  )
+  const saveBefore = await saveDashboard.boundingBox()
+  await grants.last().scrollIntoViewIfNeeded()
+  assert.deepEqual(await saveDashboard.boundingBox(), saveBefore)
+  await review.getByRole('button', { name: 'Back to editor' }).tap()
+  await editor.setViewportSize({ width: 1280, height: 800 })
+  await editor.click('#save')
+  await review.getByRole('button', { name: 'Edit access' }).click()
+  assert.equal(await editor.locator('#fields :focus').getAttribute('data-field'), 'allowed_ips')
+  await editor.click('#layout')
   const climate = view.locator('.lp-card').filter({ hasText: 'Hall thermostat' })
   await climate.getByRole('button', { name: '+' }).click()
   await climate.getByText(/22°/).waitFor()
@@ -282,8 +364,15 @@ try {
   assert.ok(f.m.calls.at(-1).service_data.brightness > 140)
   await view.getByRole('button', { name: 'Hide header' }).tap()
   await view.locator('#bar').waitFor({ state: 'hidden' })
-  assert.equal(await view.locator('#show-header').count(), 0)
-  assert.equal((await view.locator('#panel').boundingBox()).height, 800)
+  await expand.waitFor()
+  const compactPanel = await view.locator('#panel').boundingBox()
+  assert.ok(compactPanel.y >= 16)
+  assert.equal(compactPanel.y + compactPanel.height, 800)
+  assert.ok((await expand.boundingBox()).height <= compactPanel.y)
+  await view.screenshot({ path: 'test-results/compact-header.png' })
+  await expand.tap()
+  await view.locator('#bar').waitFor()
+  await view.getByRole('button', { name: 'Hide header' }).tap()
   assert.deepEqual(await strip.boundingBox(), { x: 0, y: 0, width: 1280, height: 4 })
   const segments = strip.locator('span')
   assert.equal(await segments.count(), 3)
@@ -327,6 +416,47 @@ try {
   assert.equal(f.m.calls.at(-1).target.entity_id, 'light.pendant')
   await swipe(900, 100, -220, 0)
   assert.equal(await segments.nth(2).getAttribute('class'), 'current')
+  const readOnly = view.locator('.lp-switch')
+  assert.equal(await readOnly.locator('button').count(), 0)
+  await readOnly.locator('img[src$="plug.svg"][alt="off"]').waitFor()
+  f.m.update('switch.virtual', 'on')
+  await readOnly.locator('.lp-switch-position[src$="switch-on.svg"]').waitFor()
+  assert.equal(await readOnly.innerText(), 'Plug')
+  const blinds = view.locator('.lp-cover.lp-tall')
+  const wideBlinds = view.locator('.lp-cover:not(.lp-tall)')
+  const position = blinds.getByRole('slider', { name: 'Position for Blinds' })
+  assert.deepEqual(await wideBlinds.getByRole('button').allTextContents(), [
+    'Open',
+    'Stop',
+    'Close'
+  ])
+  assert.equal(await blinds.locator('button').count(), 0)
+  assert.ok((await position.boundingBox()).height > 200)
+  assert.equal(await position.getAttribute('aria-orientation'), 'vertical')
+  assert.equal(await position.inputValue(), '65')
+  await blinds.getByText('65%').waitFor()
+  await view.screenshot({ path: 'test-results/blinds.png' })
+  const knob = await blinds.locator('.lp-thumb').boundingBox()
+  const callsBefore = f.m.calls.length
+  await swipe(knob.x + knob.width / 2, knob.y + knob.height / 2, 0, 50)
+  await view.waitForFunction(() => Number(document.querySelector('.lp-tall input').value) < 65)
+  assert.equal(f.m.calls.length, callsBefore + 1)
+  assert.equal(f.m.calls.at(-1).service, 'set_cover_position')
+  const level = Number(await position.inputValue())
+  assert.deepEqual(f.m.calls.at(-1).service_data, { position: level })
+  await wideBlinds.getByText('open · ' + level + '%').waitFor()
+  assert.equal(await view.locator('#bar').isVisible(), false)
+  await position.press('Home')
+  await blinds.getByText('0%', { exact: true }).waitFor()
+  await wideBlinds.getByRole('button', { name: 'Open' }).tap()
+  await blinds.getByText('100%').waitFor()
+  await wideBlinds.getByRole('button', { name: 'Stop' }).tap()
+  await wideBlinds.locator('button:enabled').first().waitFor()
+  assert.equal(f.m.calls.at(-1).service, 'stop_cover')
+  f.m.update('cover.shades', 'open', { supported_features: 11, current_position: 37 })
+  await blinds.getByText('37%').waitFor()
+  assert.ok(await position.isDisabled())
+  f.m.update('cover.shades', 'open', { supported_features: 15 })
   await view.locator('.lp-compact .lp-power').waitFor()
   assert.equal(await view.locator('.lp-compact input').count(), 0)
   await view.getByRole('button', { name: 'Back to music' }).tap()
@@ -375,6 +505,13 @@ try {
   await view.mouse.up()
   await view.locator('#bar').waitFor()
   await view.setViewportSize({ width: 480, height: 330 })
+  await view.getByRole('button', { name: 'Hide header' }).tap()
+  await expand.tap()
+  await view.locator('#bar').waitFor()
+  // Header changes schedule a fresh card fit on the next animation frame.
+  await view.evaluate(() => new Promise(requestAnimationFrame))
+  await view.screenshot({ path: 'test-results/small-view.png' })
+  assert.ok(await coffee.locator('.lp-name').evaluate((n) => n.scrollWidth <= n.clientWidth))
   await view.waitForFunction(() => {
     const tile = [...document.querySelectorAll('.lp-card')].find((card) =>
       card.textContent.includes('Hall thermostat')
@@ -432,6 +569,35 @@ try {
     .first()
     .dragTo(editor.locator('#canvas'), { targetPosition: { x: 50, y: 40 } })
   await editor.locator('#canvas .lp-frame').waitFor()
+  const picker = editor.getByRole('combobox', { name: 'Entity', exact: true })
+  const options = editor.getByRole('listbox').getByRole('option')
+  await picker.click()
+  await editor.locator('#inspector').screenshot({ path: 'test-results/search.png' })
+  assert.deepEqual(await options.locator('small').allTextContents(), [
+    'light.corner',
+    'light.pendant',
+    'light.read_only'
+  ])
+  await picker.fill('switch')
+  await editor.getByText('No matching entities').waitFor()
+  await picker.press('Escape')
+  assert.equal(await picker.inputValue(), 'light.pendant')
+  await picker.fill('READ ONLY')
+  await picker.press('Enter')
+  assert.equal(await picker.inputValue(), 'light.read_only')
+  await editor.setViewportSize({ width: 740, height: 720 })
+  await picker.tap()
+  await picker.fill('light.pen')
+  await options.first().tap()
+  assert.equal(await picker.inputValue(), 'light.pendant')
+  await editor.setViewportSize({ width: 1280, height: 800 })
+  const visibility = editor.getByRole('combobox', { name: 'Visible when' })
+  await visibility.fill('switch.coffee')
+  await visibility.press('Enter')
+  assert.equal(await visibility.inputValue(), 'switch.coffee')
+  await visibility.click()
+  await options.filter({ hasText: /^None$/ }).click()
+  assert.equal(await visibility.inputValue(), '')
   assert.equal(await editor.getByLabel('Card size').inputValue(), '2x1')
   const showDimmer = editor.getByLabel('Show vertical dimmer')
   assert.equal(await showDimmer.count(), 0)
@@ -451,6 +617,9 @@ try {
   await editor.click('#redo')
   await editor.locator('#search').fill('media_player.estudio')
   await editor.locator('#results .entry').first().click()
+  await picker.click()
+  assert.deepEqual(await options.locator('small').allTextContents(), ['media_player.estudio'])
+  await picker.press('Escape')
   assert.equal(await editor.getByLabel('Card size').inputValue(), '1x1')
   await editor.getByLabel('Card size').selectOption('2x2')
   await editor.locator('#canvas .lp-large').waitFor()
@@ -479,6 +648,7 @@ try {
   assert.equal(await editor.getByLabel('URL slug').inputValue(), 'kitchen')
   await editor.getByRole('button', { name: 'Create dashboard', exact: true }).click()
   await editor.click('#save')
+  await review.getByText('This dashboard has no entity permissions.').waitFor()
   await editor.getByText('Save dashboard', { exact: true }).click()
   await editor.getByText('Dashboard saved').waitFor()
   await editor.reload()
@@ -487,6 +657,123 @@ try {
   await editor.getByRole('button', { name: 'Kitchen', exact: true }).click()
   await editor.locator('#title').getByText('Kitchen', { exact: true }).waitFor()
   assert.equal(f.app.store.rows.size, 4)
+  await editor.click('#cards')
+  // Device class takes precedence over a misleading name or unit.
+  f.m.update('sensor.room_1', '54', { device_class: 'humidity', unit_of_measurement: '%' })
+  f.m.update('sensor.room_2', '80', {
+    device_class: 'battery',
+    friendly_name: 'Humidity sensor battery',
+    unit_of_measurement: '%'
+  })
+  await editor.waitForFunction(() => catalog['sensor.room_2']?.className === 'battery')
+  for (const [type, expected] of [
+    ['Brightness', ['light.pendant']],
+    ['Humidity', ['sensor.humidity', 'sensor.room_1']],
+    ['Switch', ['switch.coffee', 'switch.virtual']],
+    ['Button', ['button.chime']],
+    ['Climate', ['climate.hall']],
+    ['Binary sensor', ['binary_sensor.window']]
+  ]) {
+    await editor.locator('#search').fill(type)
+    await editor.locator('#results .entry').first().click()
+    await picker.click()
+    assert.deepEqual(await options.locator('small').allTextContents(), expected)
+    await picker.press('ArrowDown')
+    await picker.press('Enter')
+    assert.equal(await picker.inputValue(), expected[0])
+    await editor.getByRole('button', { name: 'Remove card' }).click()
+  }
+  await editor.locator('#search').fill('Temperature')
+  await editor.locator('#results .entry').first().click()
+  await picker.click()
+  assert.equal(await options.count(), 29)
+  await picker.press('Escape')
+  await editor.getByRole('button', { name: 'Remove card' }).click()
+  await editor.locator('#search').fill('List')
+  await editor.locator('#results .entry').first().click()
+  const member = editor.getByRole('combobox', { name: 'Add member' })
+  expectedFailure = 'export'
+  await editor.click('#save')
+  await editor.locator('#save-error').waitFor()
+  assert.ok(await member.evaluate((n) => n === document.activeElement))
+  await member.fill('switch.virtual')
+  await member.press('Enter')
+  assert.equal(
+    await editor.getByRole('combobox', { name: 'Member 1' }).inputValue(),
+    'switch.virtual'
+  )
+  await editor.getByRole('button', { name: 'Remove card' }).click()
+  editor.once('dialog', (dialog) => dialog.accept('Windows'))
+  await editor.click('#addPage')
+  await editor.locator('#search').fill('Blinds')
+  await editor.locator('#results .entry').first().click()
+  assert.equal(await editor.getByLabel('Card size').inputValue(), '2x1')
+  await picker.click()
+  assert.deepEqual(await options.locator('small').allTextContents(), [
+    'cover.garage',
+    'cover.shades'
+  ])
+  await picker.fill('shades')
+  await picker.press('Enter')
+  await editor.locator('#results .entry').first().click()
+  await editor.getByLabel('Card size').selectOption('1x2')
+  await editor.locator('#pages button').first().click()
+  await editor.click('#theme')
+  expectedFailure = 'export'
+  await editor.click('#save')
+  await editor.locator('#save-error').filter({ hasText: 'Select an entity for cover' }).waitFor()
+  assert.equal(await activePage.textContent(), 'Windows')
+  assert.equal(await editor.locator('#canvas .picked').getAttribute('data-index'), '1')
+  assert.equal(await picker.getAttribute('aria-invalid'), 'true')
+  assert.deepEqual(await options.locator('small').allTextContents(), ['cover.shades'])
+  assert.ok(await picker.evaluate((n) => n === document.activeElement))
+  await editor.screenshot({ path: 'test-results/save-error.png' })
+  await picker.fill('cover.shades')
+  await picker.press('Enter')
+  assert.equal(await editor.locator('#save-error').count(), 0)
+  assert.ok(await editor.locator('#canvas .lp-tall input').isDisabled())
+  await editor.getByLabel('Set cover position').check()
+  await editor.getByLabel('Columns', { exact: true }).fill('40')
+  await editor.getByLabel('Columns', { exact: true }).press('Tab')
+  expectedFailure = 'export'
+  await editor.click('#save')
+  await editor.locator('#save-error').waitFor()
+  assert.equal(await editor.locator('#fields :focus').getAttribute('data-field'), 'w')
+  await editor.getByLabel('Columns', { exact: true }).fill('1')
+  await editor.getByLabel('Columns', { exact: true }).press('Tab')
+  await editor.click('#save')
+  await editor.getByText('Save dashboard', { exact: true }).click()
+  await editor.getByText('Dashboard saved').waitFor()
+  const saved = f.app.store.rows.get('kitchen').doc
+  assert.deepEqual(saved.entities['cover.shades'].actions, ['set_cover_position'])
+  assert.equal(saved.pages[1].cards[1].h, 2)
+  assert.equal(saved.pages[1].cards[1].w, 1)
+  // Errors at the final save step also leave the dialog and reveal the field.
+  await editor.locator('#results .entry').first().click()
+  await picker.fill('cover.garage')
+  await picker.press('Enter')
+  await editor.click('#layout')
+  await editor.getByLabel('Enable dashboard').check()
+  await editor.locator('#pages button').first().click()
+  await editor.click('#save')
+  await review.getByRole('button', { name: 'Needs review 1' }).click()
+  assert.equal(await grants.count(), 1)
+  await grants.getByRole('button', { name: 'Review sensitive access for cover.garage' }).click()
+  assert.equal(await editor.locator('#fields :focus').getAttribute('data-field'), 'sensitive')
+  await editor.locator('#pages button').first().click()
+  await editor.click('#save')
+  expectedFailure = 'save'
+  await editor.getByText('Save dashboard', { exact: true }).click()
+  await review.waitFor({ state: 'hidden' })
+  await editor
+    .locator('#save-error')
+    .filter({ hasText: 'Review sensitive or unclassified entity cover.garage' })
+    .waitFor()
+  assert.equal(await activePage.textContent(), 'Windows')
+  assert.equal(await editor.locator('#canvas .picked').getAttribute('data-index'), '2')
+  assert.equal(await editor.locator('#fields :focus').getAttribute('data-field'), 'sensitive')
+  assert.equal(f.app.store.rows.get('kitchen').doc.enabled, false)
+  assert.equal(expectedFailure, null)
   // Exercise every card builder without exposing admin data to the viewer.
   const count = await editor.evaluate(() => {
     const base = document.createElement('div')
@@ -539,7 +826,7 @@ try {
   assert.deepEqual(external, [])
   assert.deepEqual(errors, [])
   console.log(
-    'Browser passed: local assets, editor, dimmer settings, multi-viewer sync, missed updates, silent socket recovery, wake, reconnects and controls'
+    'Browser passed: blinds layouts, save error focus, entity search, card filters, switch states, compact header, local assets, editor, dimmer settings, multi-viewer sync, missed updates, silent socket recovery, wake, reconnects and controls'
   )
 } finally {
   await browser.close()

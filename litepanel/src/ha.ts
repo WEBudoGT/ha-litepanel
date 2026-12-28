@@ -15,6 +15,8 @@ export function project(entity: any): State {
   }
   for (const k of [...(keys[domain] || []), 'supported_features'])
     if (Number.isFinite(a[k])) s[k] = a[k]
+  if (domain === 'cover' && (s.current_position < 0 || s.current_position > 100))
+    delete s.current_position
   if (domain === 'media_player') {
     if (typeof a.is_volume_muted === 'boolean') s.is_volume_muted = a.is_volume_muted
     if (Number.isFinite(a.volume_level) && a.volume_level >= 0 && a.volume_level <= 1)

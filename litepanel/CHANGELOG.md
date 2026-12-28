@@ -1,3 +1,21 @@
+# 0.5.5
+
+- Give the vertical blinds card a full-height position slider without buttons.
+- Search and filter permissions by access level, see action limits and jump to sensitive approvals.
+- Keep the dashboard save action visible while reviewing long entity lists.
+
+# 0.5.4
+
+- Add wide 2 × 1 and vertical 1 × 2 Cover cards for blinds and shades.
+- Add a separate Set cover position grant and correct the Home Assistant Stop capability check.
+- Select the affected page and card and focus the invalid editor field on save.
+
+# 0.5.3
+
+- Add space below the page strip and a small down arrow to restore the header.
+- Show switch state with a filled or outlined toggle and keep the name visible.
+- Search the card editor by entity name or ID and filter results by card type.
+
 # 0.5.2
 
 - Confirm batches of updates from each viewer and check for a reply every 10 seconds.

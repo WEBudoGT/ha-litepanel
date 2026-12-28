@@ -120,6 +120,22 @@ test('sensitive decisions and climate, cover and fan capabilities', () => {
     'open_cover'
   )
   assert.throws(() => check('cover.blinds', 'close_cover', undefined, { supported_features: 1 }))
+  assert.throws(() => check('cover.blinds', 'stop_cover', undefined, { supported_features: 4 }))
+  assert.equal(
+    check('cover.blinds', 'stop_cover', undefined, { supported_features: 8 }).service,
+    'stop_cover'
+  )
+  assert.throws(() => check('cover.blinds', 'set_cover_position', 0, { supported_features: 8 }))
+  assert.throws(() => check('cover.garage', 'set_cover_position', 50, { supported_features: 4 }))
+  for (const value of [undefined, -1, 101, 25.5])
+    assert.throws(() =>
+      check('cover.blinds', 'set_cover_position', value, { supported_features: 4 })
+    )
+  for (const position of [0, 55, 100])
+    assert.deepEqual(
+      check('cover.blinds', 'set_cover_position', position, { supported_features: 4 }).service_data,
+      { position }
+    )
   assert.throws(() => check('fan.room', 'percentage', 50, { supported_features: 0 }))
   assert.equal(
     check('fan.room', 'percentage', 50, { supported_features: 1 }).service,

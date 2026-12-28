@@ -1,7 +1,7 @@
 # WebSocket protocol v1
 
 Load `GET /d/<slug>` over HTTP or HTTPS, then open the same origin at
-`/d/<slug>/ws?v=0.5.2&receipts=1` using ws or wss. The v field identifies
+`/d/<slug>/ws?v=0.5.5&receipts=1` using ws or wss. The v field identifies
 the client in Diagnostics. The receipts flag enables delivery tracking.
 Supply the browser Origin. Both requests check
 the enabled dashboard, IP/CIDR and optional device cookie. No token or
@@ -94,7 +94,7 @@ per 10 seconds and 200 HTTP or upgrade requests per IP per minute.
 | fan | turn_on, turn_off, percentage (integer 1–100) |
 | switch, input_boolean, group, automation | turn_on, turn_off |
 | climate | set_temperature (number, dashboard and device bounds) |
-| cover | open_cover, stop_cover, close_cover |
+| cover | open_cover, stop_cover, close_cover, set_cover_position (integer 0–100) |
 | button, input_button | press |
 | scene, script | turn_on |
 | lock | lock, unlock |
@@ -105,6 +105,14 @@ brightness parameter. Percentage maps to fan.set_percentage. All other
 mappings use the approved action and checked domain. Sensitive controls
 also require an administrator decision. Devices requiring a PIN or other
 unsupported argument may reject a command.
+
+Cover commands require individual grants and the corresponding
+[Home Assistant cover feature](https://github.com/home-assistant/core/blob/dev/homeassistant/components/cover/const.py).
+Open, close, set position and stop use bits 1, 2, 4 and 8 respectively.
+The server maps a set_cover_position value to the position service argument.
+Zero fully closes the cover and 100 fully opens it. A successful ack
+releases the controls so a moving cover can be stopped from the wide card.
+Only reported current_position updates move the confirmed slider position.
 
 Media commands accept no value. Each service needs a matching feature
 and grant. Volume steps require VOLUME_STEP or VOLUME_SET. For volume_mute
@@ -132,6 +140,12 @@ The editor resolves relative `api/init`, `api/*` and `live` paths under
 Ingress. The initial response supplies a process-specific nonce for POST
 headers and the admin WS subprotocol. Admin messages carry the discovery
 catalog and live projections. These paths do not exist on the viewer.
+
+Admin validation responses include the error summary and, for field
+errors, the first issue's message and path. For example,
+`["pages",1,"cards",2,"entity"]` identifies the entity field on the
+third card of the second page. The editor uses these indices for both
+the initial review and the final save.
 
 The separate outbound HA socket authenticates once, subscribes to
 state_changed, reads get_states and the area, device and entity registries,

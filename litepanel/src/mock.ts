@@ -38,8 +38,8 @@ export function mock(port = 0, host = '127.0.0.1') {
     max_temp: 30,
     supported_features: 1
   })
-  add('cover.shades', 'open', { supported_features: 7 })
-  add('cover.garage', 'closed', { device_class: 'garage', supported_features: 7 })
+  add('cover.shades', 'open', { supported_features: 15, current_position: 65 })
+  add('cover.garage', 'closed', { device_class: 'garage', supported_features: 11 })
   add('sensor.temperature', '22.5', { unit_of_measurement: '°C' })
   add('sensor.humidity', '54', { unit_of_measurement: '%' })
   add('weather.home', 'sunny', { temperature: 24, temperature_unit: '°C', humidity: 61 })
@@ -105,6 +105,15 @@ export function mock(port = 0, host = '127.0.0.1') {
           if (!item || item.fail) return reply(null, false)
           reply()
           if (item.silent) return
+          if (
+            service === 'set_cover_position' ||
+            service === 'open_cover' ||
+            service === 'close_cover'
+          ) {
+            const position =
+              service === 'set_cover_position' ? d.position : service === 'open_cover' ? 100 : 0
+            return update(key, position ? 'open' : 'closed', { current_position: position })
+          }
           if (service === 'volume_up' || service === 'volume_down') {
             const level = item.attributes.volume_level + (service === 'volume_up' ? 0.05 : -0.05)
             return update(key, item.state, { volume_level: Math.max(0, Math.min(1, level)) })

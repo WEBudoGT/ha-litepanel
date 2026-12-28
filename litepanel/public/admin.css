@@ -179,6 +179,69 @@ dialog header,
 .studio select:focus {
   outline: 2px solid #9e92f1;
 }
+.entity-picker {
+  position: relative;
+}
+.studio .entity-picker input[role='combobox'] {
+  padding-right: 34px;
+  text-overflow: ellipsis;
+}
+.entity-picker label:before,
+.entity-picker label:after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+.entity-picker label:before {
+  right: 15px;
+  bottom: 16px;
+  width: 13px;
+  height: 13px;
+  border: 2px solid #70758b;
+  border-radius: 50%;
+}
+.entity-picker label:after {
+  right: 10px;
+  bottom: 14px;
+  width: 8px;
+  height: 2px;
+  background: #70758b;
+  transform: rotate(45deg);
+}
+.entity-options {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 5px);
+  width: 100%;
+  max-height: 206px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: 0 6px 18px #22284a24;
+}
+.entity-options.above {
+  top: auto;
+  bottom: calc(100% - 18px);
+}
+.entity-options [role='option'],
+.entity-options .hint {
+  padding: 10px;
+  min-height: 42px;
+  overflow-wrap: anywhere;
+}
+.entity-options [role='option'] {
+  cursor: pointer;
+}
+.entity-options [aria-selected='true'] {
+  color: var(--purple);
+  font-weight: 600;
+}
+.entity-options .highlight,
+.entity-options [role='option']:hover {
+  background: #f1f0fc;
+}
 .studio .entry {
   width: 100%;
   justify-content: flex-start;
@@ -277,6 +340,19 @@ summary {
   outline-offset: -4px;
   z-index: 2;
 }
+#canvas .invalid-card {
+  outline-color: #e34257;
+}
+.studio #fields [aria-invalid='true'] {
+  outline: 2px solid #c23049;
+}
+.field-error {
+  color: #a42239;
+  background: #fff1f3;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-weight: 600;
+}
 .grip {
   position: absolute;
   right: 0;
@@ -348,6 +424,225 @@ summary {
 }
 .studio dialog.full {
   width: 97vw;
+}
+.studio dialog.review[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(740px, 94vw);
+  max-height: min(90vh, 860px);
+  padding: 0;
+  overflow: hidden;
+  --gutter: 24px;
+}
+.studio .review header {
+  margin: 0;
+  padding: 12px var(--gutter);
+  border-bottom: 1px solid var(--line);
+}
+.review #content {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.review.long-review #content {
+  height: 760px;
+}
+.review.long-review .review-body {
+  flex: 1;
+}
+.review-body {
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px var(--gutter) 10px;
+  overflow-wrap: anywhere;
+}
+.review-summary {
+  border-radius: 12px;
+  background: #f6f7fb;
+  padding: 14px 16px;
+}
+.review-summary .line {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.review-summary strong {
+  font-size: 16px;
+}
+.review-summary span,
+.review-grants span {
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 550;
+  background: #eeeafe;
+  color: #4934b6;
+}
+.review-summary span,
+.review-grants .read-only {
+  background: #e8ebf2;
+  color: #515872;
+}
+.review-summary .enabled,
+.review-grants .approved {
+  color: #00664d;
+  background: #d7f4e9;
+}
+.studio .review-link {
+  padding: 5px 7px;
+  color: var(--purple);
+  background: transparent;
+}
+.review-access {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  margin-top: 12px;
+}
+.review-access small {
+  color: #5e657c;
+  margin-bottom: 2px;
+}
+.review-notice {
+  margin-top: 8px;
+  color: #934617;
+}
+.studio #review-entities {
+  font-size: 16px;
+  margin-bottom: 4px;
+}
+.review-body > .hint {
+  margin: 4px 0;
+  color: #5e657c;
+  font-size: 13px;
+}
+.review-tools,
+.review-filters,
+.review-grants,
+.review-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.review-tools {
+  position: sticky;
+  top: -18px;
+  padding: 12px 0;
+  background: white;
+  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+}
+.studio .review-tools input[type='search'] {
+  flex: 1 1 170px;
+  max-width: 234px;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+.studio .review-filters button {
+  font-size: 13px;
+  padding: 7px 9px;
+  color: #535971;
+}
+.studio .review-filters [aria-pressed='true'] {
+  background: #eeebff;
+  color: #4934b6;
+}
+.review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.review-list li:not([hidden]) {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 2fr) minmax(0, 3fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.review-list img {
+  background: #f0f2f7;
+  border-radius: 10px;
+  width: 34px;
+  padding: 7px;
+}
+.review-list strong {
+  display: block;
+  font-weight: 600;
+}
+.review-list strong:first-letter {
+  text-transform: uppercase;
+}
+.review-grants {
+  justify-content: flex-end;
+}
+.review-grants:last-child {
+  grid-column: 3 / -1;
+}
+.review-grants .attention {
+  background: #ffefdc;
+  color: #934617;
+}
+.review-actions {
+  border-top: 1px solid var(--line);
+  flex-shrink: 0;
+  justify-content: flex-end;
+  padding: 14px var(--gutter);
+}
+@media (max-width: 620px) {
+  .studio dialog.review[open] {
+    --gutter: 14px;
+    max-height: 94vh;
+  }
+  .studio .review header,
+  .review-actions {
+    padding-block: 6px;
+  }
+  .review-summary {
+    padding: 8px 12px;
+  }
+  .review-access {
+    margin-top: 8px;
+    padding-top: 6px;
+    gap: 8px;
+  }
+  .review-body {
+    padding-top: 10px;
+  }
+  .review-tools {
+    top: -10px;
+    padding: 8px 0;
+  }
+  .studio #review-entities {
+    margin-top: 12px;
+  }
+  .review-body > .hint {
+    font-size: 12px;
+  }
+  .studio .review-tools input[type='search'] {
+    max-width: none;
+  }
+  .review-list li:not([hidden]) {
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    row-gap: 6px;
+  }
+  .review-grants,
+  .review-grants:last-child {
+    grid-area: 2 / 2 / 3 / -1;
+    justify-content: flex-start;
+  }
+}
+@media (max-height: 550px) {
+  .review-tools {
+    position: static;
+  }
+  .studio .review header,
+  .review-actions {
+    padding-block: 4px;
+  }
 }
 #close {
   font-size: 20px;

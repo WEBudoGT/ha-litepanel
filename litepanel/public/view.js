@@ -262,7 +262,11 @@
         rule = d.entities[id] || { actions: [] },
         name = c.name || id.split('.')[1].replace(/_/g, ' '),
         light = id.indexOf('light.') === 0,
-        wide = light && c.w >= 2,
+        isSwitch = /^(switch|input_boolean)\./.test(id),
+        cover = c.type === 'cover' && id.indexOf('cover.') === 0,
+        tall = cover && c.w === 1 && c.h >= 2,
+        simple = light || isSwitch,
+        wide = simple && c.w >= 2,
         vertical = light && c.w === 1 && c.compact_dimmer !== false && has('brightness'),
         head = node('div', box, 'lp-head'),
         toggle,
@@ -276,14 +280,20 @@
       }
       var icon = node('img', toggle || head, 'lp-icon')
       icon.alt = ''
-      var iconName = c.icon || (light ? 'light' : c.type)
+      var iconName = c.icon || (light ? 'light' : isSwitch ? 'switch' : c.type)
       icon.src = icons + iconName + '.svg'
       node('span', head, 'lp-name', name)
+      // Keep a custom device icon and show the switch position alongside it.
+      var indicator = icon
+      if (isSwitch && iconName !== 'switch' && iconName !== 'switch-on') {
+        indicator = node('img', head, 'lp-switch-position')
+        indicator.alt = ''
+      }
       var value = node(
         'strong',
-        light ? head : box,
-        light ? 'lp-level' : 'lp-value',
-        light ? '' : '—'
+        simple ? head : box,
+        simple ? 'lp-level' : 'lp-value',
+        simple ? '' : '—'
       )
       var row = node('div', box, 'lp-row'),
         controls = [],
@@ -317,21 +327,25 @@
         var percent = (light ? brightnessPercent(n) : n) + '%'
         var span = Number(range.max) - Number(range.min)
         row.style.setProperty('--fill', (span ? ((n - range.min) * 100) / span : 100) + '%')
+        var unknown = tall && current.current_position == null && !adjusting
+        if (tall) row.classList.toggle('unknown-position', unknown)
         if (light) row.classList.toggle('adjusting', adjusting)
-        range.setAttribute('aria-valuetext', percent)
-        set(value, adjusting ? (light ? '' : 'Set to ') + percent : confirmedLabel)
+        range.setAttribute('aria-valuetext', unknown ? 'Position unknown' : percent)
+        set(value, adjusting ? (light || tall ? '' : 'Set to ') + percent : confirmedLabel)
       }
       function resetRange() {
         adjusting = false
         range.value = light && current.state !== 'on' ? range.min : current[rangeKey] || range.min
         showLevel()
       }
-      if (vertical || (wide && has('brightness')) || has('percentage')) {
-        rangeKey = light ? 'brightness' : 'percentage'
+      if (tall || vertical || (light && wide && has('brightness')) || has('percentage')) {
+        rangeKey = tall ? 'current_position' : light ? 'brightness' : 'percentage'
+        var rangeAction = tall ? 'set_cover_position' : rangeKey
         range = node('input', row)
-        if (light) {
+        if (light || tall) {
           row.className += ' lp-rail'
-          if (vertical) {
+          if (vertical || tall) {
+            row.className += ' lp-vertical-rail'
             range.setAttribute('orient', 'vertical')
             range.setAttribute('aria-orientation', 'vertical')
           }
@@ -341,8 +355,11 @@
         }
         range.disabled = true
         range.type = 'range'
-        range.setAttribute('aria-label', (light ? 'Brightness' : 'Speed') + ' for ' + name)
-        range.min = limits['min_' + rangeKey] || 1
+        range.setAttribute(
+          'aria-label',
+          (tall ? 'Position' : light ? 'Brightness' : 'Speed') + ' for ' + name
+        )
+        range.min = tall ? 0 : limits['min_' + rangeKey] || 1
         range.max = limits['max_' + rangeKey] || (rangeKey === 'brightness' ? 255 : 100)
         range.oninput = function () {
           adjusting = true
@@ -352,14 +369,16 @@
         range.onchange = function () {
           var n = Number(range.value)
           resetRange()
-          action(rangeKey, n)
+          if (!range.disabled) action(rangeAction, n)
         }
-        controls.push({ el: range, key: rangeKey })
+        controls.push({ el: range, key: rangeAction })
       }
       button('Press', 'press')
-      button('Open', 'open_cover')
-      button('Stop', 'stop_cover')
-      button('Close', 'close_cover')
+      if (!tall) {
+        button('Open', 'open_cover')
+        button('Stop', 'stop_cover')
+        button('Close', 'close_cover')
+      }
       button('Lock', 'lock')
       button('Unlock', 'unlock')
       function adjust(sign) {
@@ -384,7 +403,9 @@
             (s.state === 'unknown' && !/^(button|input_button|scene|script)\./.test(id))
         box.className =
           'lp-card' +
-          (light ? (wide ? ' lp-light lp-wide' : ' lp-light lp-compact') : '') +
+          (simple ? ' lp-toggle' + (wide ? ' lp-wide' : ' lp-compact') : '') +
+          (light ? ' lp-light' : isSwitch ? ' lp-switch' : '') +
+          (cover ? (tall ? ' lp-cover lp-tall' : ' lp-cover') : '') +
           (vertical && s.dimmable ? ' lp-side-dimmer' : '') +
           (on ? ' is-on' : '') +
           (unavailable ? ' unavailable' : '')
@@ -392,13 +413,20 @@
         var v = s.state
         if (c.precision !== undefined && v !== '' && isFinite(v)) v = Number(v).toFixed(c.precision)
         var label = v + (unavailable ? '' : c.unit !== undefined ? c.unit : s.unit || '')
-        if (light) {
+        if (simple) {
           label =
-            (wide || vertical) && on && s.brightness != null && s.dimmable
+            light && (wide || vertical) && on && s.brightness != null && s.dimmable
               ? brightnessPercent(s.brightness) + '%'
               : ''
-          var src = icons + (on && iconName === 'light' ? 'light-on' : iconName) + '.svg'
-          if (icon.getAttribute('src') !== src) icon.src = src
+          var glyph = isSwitch
+            ? on
+              ? 'switch-on'
+              : 'switch'
+            : on && iconName === 'light'
+              ? 'light-on'
+              : iconName
+          var src = icons + glyph + '.svg'
+          if (indicator.getAttribute('src') !== src) indicator.src = src
           if (!toggle) icon.alt = s.state
           if (range) row.hidden = !s.dimmable
         }
@@ -407,7 +435,8 @@
           label = v + ' · ' + s.temperature + (s.unit || '°')
         if (s.current_temperature != null) label += ' · Room ' + s.current_temperature + '°'
         if (s.humidity != null) label += ' · ' + s.humidity + '%'
-        if (s.current_position != null) label += ' · ' + s.current_position + '%'
+        if (s.current_position != null && !unavailable)
+          label = (tall ? '' : label + ' · ') + s.current_position + '%'
         if (c.type === 'binary_sensor' && s.state === 'off') label = 'Inactive'
         if (c.type === 'binary_sensor' && on) label = 'Active'
         confirmedLabel = label
@@ -428,7 +457,11 @@
         if (range && (!adjusting || unavailable || s.type !== 'state')) resetRange()
         each(controls, function (o) {
           o.el.disabled =
-            !!busy || unavailable || !send || (s.actions && s.actions.indexOf(o.key) === -1)
+            !!busy ||
+            unavailable ||
+            !send ||
+            !has(o.key) ||
+            (s.actions && s.actions.indexOf(o.key) === -1)
         })
         if (minus) {
           minus.disabled =
@@ -448,7 +481,7 @@
                 limits.max_temperature == null ? 28 : limits.max_temperature
               )
         }
-        set(note, busy ? '' : pending[id] || (light && unavailable ? s.state : ''))
+        set(note, busy ? '' : pending[id] || (simple && unavailable ? s.state : ''))
       })
     }
     function build(c, box, item) {
@@ -536,6 +569,7 @@
   var d = JSON.parse(root.getAttribute('data-config')),
     status = document.getElementById('connection'),
     bar = document.getElementById('bar'),
+    showHeader = document.getElementById('show-header'),
     tabs = document.getElementById('tabs'),
     strip = node('div', document.body, 'lp-page-strip'),
     currentPage = 0,
@@ -567,7 +601,7 @@
     if (!d.grid.responsive) {
       var scale = Math.min(
         window.innerWidth / d.grid.width,
-        Math.max(0, window.innerHeight - bar.offsetHeight) / d.grid.height
+        Math.max(0, window.innerHeight - bar.offsetHeight - showHeader.offsetHeight) / d.grid.height
       )
       root.style.width = d.grid.width + 'px'
       root.style.height = d.grid.height + 'px'
@@ -610,6 +644,9 @@
   }
   document.getElementById('hide-header').onclick = function () {
     setHeader(true)
+  }
+  showHeader.onclick = function () {
+    setHeader(false)
   }
   // Desktop users can make the same downward swipe with a mouse.
   var mouseStart
@@ -790,9 +827,9 @@
       if (!r) return
       r.ack = true
       if (!m.ok) finish(m.requestId, 'Command failed')
-      // Track skips and volume steps at a limit may produce no state event.
-      // Release media controls on acknowledgement, display only HA state.
-      else if (r.confirmed || r.id.indexOf('media_player.') === 0) finish(m.requestId, '')
+      // Allow Stop during long cover travel. As with media, only HA state
+      // changes the display, even when the command succeeds immediately.
+      else if (r.confirmed || /^(media_player|cover)\./.test(r.id)) finish(m.requestId, '')
       else if (r.action === 'brightness') {
         clearTimeout(r.timer)
         r.timer = setTimeout(function () {
@@ -850,7 +887,7 @@
         (location.protocol === 'https:' ? 'wss://' : 'ws://') +
           location.host +
           location.pathname +
-          '/ws?v=0.5.2&receipts=1'
+          '/ws?v=0.5.5&receipts=1'
       )
     } catch (e) {
       retryConnection()

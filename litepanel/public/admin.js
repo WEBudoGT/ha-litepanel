@@ -66,7 +66,7 @@ async function api(path, body) {
   if (!r.headers.get('content-type')?.includes('json'))
     throw Error('Session expired. Reload the editor.')
   const result = await r.json()
-  if (!r.ok) throw Error(result.error)
+  if (!r.ok) throw Object.assign(Error(result.error), { path: result.path, issue: result.message })
   return result
 }
 function close() {
@@ -354,57 +354,252 @@ $('diagnostics').onclick = async () => {
   }
   btn(p, 'Refresh', $('diagnostics').onclick)
 }
-$('save').onclick = async () => {
-  await api('export', { doc: d })
-  const p = modal('Review permissions')
-  el(p, 'h3', d.name + ' · ' + (d.enabled ? 'Enabled' : 'Disabled'))
-  hint(
-    p,
-    '/d/' +
-      d.id +
-      ' · ' +
-      ([...d.access.allowed_ips, ...d.access.allowed_networks].join(', ') || 'No addresses allowed')
-  )
-  hint(
-    p,
-    d.access.require_device
-      ? 'Device key required · ' + Object.keys(d.access.devices).join(', ')
-      : 'IP authorization only'
-  )
-  el(
-    p,
-    'p',
-    'All listed states are readable, including hidden cards. Controls can trigger automations or affect other devices.',
-    'warning'
-  )
-  for (const [id, r] of Object.entries(d.entities)) {
-    const row = el(p, 'div')
-    const ranges = {}
-    if (r.actions.includes('brightness'))
-      Object.assign(ranges, { min_brightness: 1, max_brightness: 255 })
-    if (r.actions.includes('percentage'))
-      Object.assign(ranges, { min_percentage: 1, max_percentage: 100 })
-    if (r.actions.includes('set_temperature'))
-      Object.assign(ranges, { min_temperature: 18, max_temperature: 28 })
-    el(row, 'strong', id)
-    hint(
-      row,
-      (r.sensitive ? 'Sensitive access · ' : '') +
-        (r.actions.join(', ') || 'Read only') +
-        ' ' +
-        Object.entries({ ...ranges, ...r.limits })
-          .map(([k, v]) => k + ' ' + v)
-          .join(', ')
-    )
-    if ((catalog[id]?.risky ?? true) && !r.sensitive)
-      btn(row, 'Review sensitive access', () => {
-        close()
-        mode = 'access'
-        inspect()
-      })
+function showSaveError(error) {
+  const [section, index, part, item, field, detail] = error.path || []
+  if (!section) return notify(error.message)
+  const reason = error.issue || error.message
+  close()
+  let key, permission
+  if (section === 'pages' && d.pages[index]) {
+    page = index
+    selected = part === 'cards' && cards()[item] ? item : -1
+    mode = 'card'
+    key = field === 'when' && detail === 'state' ? 'state' : field
+    if (field === 'items' && typeof detail === 'number') key = 'member-' + detail
+  } else if (section === 'entities') {
+    permission = index
+    key = part === 'limits' ? item : part
+    const owner = d.pages.findIndex((p) => p.cards.some((c) => linked(c).includes(index)))
+    if (owner >= 0) {
+      page = owner
+      selected = cards().findIndex((c) => linked(c).includes(index))
+    } else selected = -1
+    mode = selected < 0 ? 'access' : 'card'
+  } else {
+    mode = section === 'access' ? 'access' : section === 'style' ? 'theme' : 'layout'
+    key = index || section
+    selected = -1
   }
+  refresh()
+  const card = $('canvas').querySelector('.picked')
+  if (card) {
+    card.classList.add('invalid-card')
+    card.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+  const fields = [...$('fields').querySelectorAll('[data-field]')]
+  const input = fields.find((n) => n.dataset.field === key && n.dataset.permission === permission)
+  const message = (card ? d.pages[page].name + ' · Card ' + (selected + 1) + ' · ' : '') + reason
+  notify(message)
+  if (!input) return
+  const note = el($('fields'), 'div', reason, 'field-error')
+  note.id = 'save-error'
+  note.setAttribute('role', 'alert')
+  const group = input.closest('.entity-picker, .line') || input.closest('label')
+  group.before(note)
+  input.setAttribute('aria-invalid', 'true')
+  input.setAttribute('aria-describedby', note.id)
+  group.scrollIntoView({ block: 'center', inline: 'nearest' })
+  input.focus({ preventScroll: true })
+  input.addEventListener(
+    'change',
+    () => {
+      input.removeAttribute('aria-invalid')
+      input.removeAttribute('aria-describedby')
+      note.remove()
+      card?.classList.remove('invalid-card')
+    },
+    { once: true }
+  )
+}
+function actionLabel(action, limits) {
+  switch (action) {
+    case 'brightness':
+      return 'Brightness ' + (limits.min_brightness ?? 1) + '–' + (limits.max_brightness ?? 255)
+    case 'percentage':
+      return 'Speed ' + (limits.min_percentage ?? 1) + '–' + (limits.max_percentage ?? 100) + '%'
+    case 'set_cover_position':
+      return 'Position 0–100%'
+    case 'set_temperature':
+      return (
+        'Temperature ' + (limits.min_temperature ?? 18) + '–' + (limits.max_temperature ?? 28) + '°'
+      )
+    default:
+      return prettify(action.replace(/^media_/, '').replace(/_cover$/, ''))
+  }
+}
+function reviewAccess(parent) {
+  const summary = el(parent, 'section', '', 'review-summary')
+  const top = line(summary)
+  el(top, 'strong', d.name)
+  el(top, 'span', d.enabled ? 'Enabled' : 'Disabled', d.enabled ? 'enabled' : '')
   btn(
-    p,
+    top,
+    'Edit access',
+    () => {
+      close()
+      mode = 'access'
+      inspect()
+      $('inspector').scrollTop = 0
+      $('fields').querySelector('textarea').focus()
+    },
+    'review-link right'
+  )
+  el(summary, 'small', '/d/' + d.id)
+  const access = el(summary, 'div', '', 'review-access')
+  const addresses = [...d.access.allowed_ips, ...d.access.allowed_networks]
+  const devices = Object.keys(d.access.devices)
+  const network = el(access, 'div')
+  el(network, 'small', 'Allowed addresses and networks')
+  el(network, 'div', addresses.join(', ') || 'No addresses allowed')
+  const keys = el(access, 'div')
+  el(keys, 'small', 'Device key')
+  el(keys, 'div', d.access.require_device ? 'Required' : 'Not required')
+  if (devices.length) el(keys, 'small', 'Registered devices · ' + devices.join(', '))
+  if (
+    d.enabled &&
+    (!addresses.length || (d.access.require_device && !devices.length) || !config.enabled)
+  )
+    el(
+      summary,
+      'div',
+      !config.enabled
+        ? 'The viewer is disabled in app settings.'
+        : !addresses.length
+          ? 'Add an address or network to let viewers connect.'
+          : 'Generate a device key to let viewers connect.',
+      'review-notice'
+    )
+}
+function reviewEntities(parent) {
+  const entries = Object.entries(d.entities)
+    .map(([id, grant]) => {
+      const info = catalog[id]
+      const name =
+        info?.name && info.name !== id ? info.name : id.split('.')[1].replaceAll('_', ' ')
+      const needsReview = !grant.sensitive && (info?.risky ?? true)
+      const control = grant.actions.length > 0
+      return {
+        id,
+        name,
+        grant,
+        control,
+        needsReview,
+        priority: needsReview ? 0 : grant.sensitive ? 1 : control ? 2 : 3
+      }
+    })
+    .sort((a, b) => a.priority - b.priority || a.name.localeCompare(b.name))
+  if (!entries.length) {
+    hint(parent, 'This dashboard has no entity permissions.')
+    return
+  }
+  if (entries.length > 4) $('dialog').classList.add('long-review')
+  const pending = entries.filter((e) => e.needsReview).length
+  if (pending)
+    el(
+      parent,
+      'p',
+      d.enabled
+        ? 'Review sensitive or unclassified access before saving.'
+        : 'Review sensitive or unclassified access before enabling this dashboard.',
+      'warning'
+    )
+  const toolbar = el(parent, 'div', '', 'review-tools')
+  const filters = el(toolbar, 'div', '', 'review-filters')
+  const search = el(toolbar, 'input')
+  search.type = 'search'
+  search.placeholder = 'Search name or entity ID'
+  search.setAttribute('aria-label', 'Search permissions')
+  const list = el(parent, 'ul', '', 'review-list')
+  list.setAttribute('aria-labelledby', 'review-entities')
+  const empty = el(parent, 'p', 'No matching entities. Try another search or filter.', 'hint')
+  empty.setAttribute('role', 'status')
+  const rows = entries.map(({ id, name, grant, control, needsReview }) => {
+    const row = el(list, 'li')
+    const icon = el(row, 'img')
+    icon.src = 'icons/' + auto(id) + '.svg'
+    icon.alt = ''
+    const entity = el(row, 'div')
+    el(entity, 'strong', name)
+    el(entity, 'small', id)
+    const details = el(row, 'div', '', 'review-grants')
+    if (needsReview) el(details, 'span', 'Needs review', 'attention')
+    else if (grant.sensitive) el(details, 'span', 'Sensitive access approved', 'approved')
+    if (control) {
+      for (const action of grant.actions)
+        el(details, 'span', actionLabel(action, grant.limits || {}))
+    } else el(details, 'span', 'Read only', 'read-only')
+    if (needsReview) {
+      const review = btn(
+        row,
+        'Review',
+        () =>
+          showSaveError({
+            path: ['entities', id, 'sensitive'],
+            message: 'Review sensitive access for ' + id
+          }),
+        'review-link'
+      )
+      review.setAttribute('aria-label', 'Review sensitive access for ' + id)
+    }
+    return row
+  })
+  let selectedFilter
+  function filter() {
+    const words = search.value.trim().toLowerCase().split(/\s+/)
+    let visible = 0
+    entries.forEach((entry, i) => {
+      const text = (entry.id + ' ' + entry.name).toLowerCase()
+      rows[i].hidden = !selectedFilter(entry) || !words.every((word) => text.includes(word))
+      if (!rows[i].hidden) visible++
+    })
+    empty.hidden = visible > 0
+    if (parent.scrollTop > list.offsetTop - toolbar.offsetHeight)
+      parent.scrollTop = list.offsetTop - toolbar.offsetHeight
+  }
+  function addFilter(label, matches) {
+    const count = entries.filter(matches).length
+    const button = btn(
+      filters,
+      label + ' ' + count,
+      () => {
+        for (const b of filters.children) b.setAttribute('aria-pressed', String(b === button))
+        selectedFilter = matches
+        filter()
+      },
+      ''
+    )
+    button.setAttribute('aria-pressed', String(!selectedFilter))
+    if (!selectedFilter) selectedFilter = matches
+  }
+  addFilter('All', () => true)
+  addFilter('Control', (e) => e.control)
+  addFilter('Read only', (e) => !e.control)
+  if (pending) addFilter('Needs review', (e) => e.needsReview)
+  search.oninput = filter
+  filter()
+}
+$('save').onclick = async () => {
+  try {
+    await api('export', { doc: d })
+  } catch (error) {
+    return showSaveError(error)
+  }
+  const p = modal('Review permissions')
+  $('dialog').className = 'review'
+  const body = el(p, 'div', '', 'review-body')
+  reviewAccess(body)
+  const title = el(body, 'h3', 'Entity permissions')
+  title.id = 'review-entities'
+  if (Object.keys(d.entities).length)
+    hint(
+      body,
+      'Viewers can read hidden cards too. Controls may trigger automations or affect other devices.'
+    )
+  reviewEntities(body)
+  const footer = el(p, 'div', '', 'review-actions')
+  btn(footer, 'Back to editor', close, '')
+  btn(
+    footer,
     'Save dashboard',
     async (e) => {
       e.target.disabled = true
@@ -418,11 +613,13 @@ $('save').onclick = async () => {
         close()
         refresh()
         notify('Dashboard saved')
+      } catch (error) {
+        showSaveError(error)
       } finally {
         e.target.disabled = false
       }
     },
-    'block primary'
+    'primary'
   )
 }
 function grant(id) {
@@ -437,6 +634,8 @@ function clean() {
 }
 function auto(id) {
   const domain = id.split('.')[0]
+  if (domain === 'input_boolean') return 'switch'
+  if (domain === 'input_button') return 'button'
   return [
     'light',
     'media_player',
@@ -452,11 +651,39 @@ function auto(id) {
     ? domain
     : 'status'
 }
+// Only the primary entity has to match the card. Conditions and group
+// members can refer to any entity, including one temporarily offline.
+function fitsCard(card, id) {
+  const type = card.type
+  if (type === 'status') return true
+  const domain = id.split('.')[0]
+  const info = catalog[id]
+  if (type === 'switch') return domain === 'switch' || domain === 'input_boolean'
+  if (type === 'button') return domain === 'button' || domain === 'input_button'
+  if (type === 'brightness') return domain === 'light' && !!info?.dimmable
+  if (type === 'cover' && card.w === 1 && card.h >= 2)
+    return (
+      domain === 'cover' &&
+      (info?.actions?.includes('set_cover_position') || info?.current_position != null)
+    )
+  if (type === 'temperature' || type === 'humidity') {
+    if (domain !== 'sensor') return false
+    if (info?.className) return info.className === type
+    // A percentage alone could just as easily be a battery reading.
+    if (/^(°[CF]|K)$/i.test(info?.unit)) return type === 'temperature'
+    if (info?.unit && info.unit !== '%') return false
+    const name = (id + ' ' + (info?.name || '')).replaceAll('_', ' ')
+    return type === 'temperature'
+      ? !info?.unit && /\btemp(erature|eratura)?\b/i.test(name)
+      : /\b(humidity|humedad)\b/i.test(name)
+  }
+  return domain === type
+}
 function add(type, id, x, y) {
   const g = d.grid,
     compact = type === 'media_player' || (type === 'light' && !catalog[id]?.dimmable),
     w = Math.min(compact ? 1 : 2, g.cols),
-    h = Math.min(['climate', 'fan', 'cover'].includes(type) ? 2 : 1, g.rows)
+    h = Math.min(['climate', 'fan'].includes(type) ? 2 : 1, g.rows)
   const c = { type, w, h, x: 0, y: 0 }
   if (many.includes(type)) c.items = id ? [id] : []
   else if (!fixed.includes(type) && id) c.entity = id
@@ -497,7 +724,8 @@ function results() {
   for (const item of items) {
     const { id, name } = item,
       type = id ? auto(id) : item.type
-    if (!(name + ' ' + (id || '')).toLowerCase().includes(query)) continue
+    const alias = !id && type === 'cover' ? ' blinds shades' : ''
+    if (!(name + ' ' + (id || '') + alias).toLowerCase().includes(query)) continue
     if (id && Object.keys(filters).some((k) => filters[k] && filters[k] !== item[k])) continue
     const b = btn(p, '', () => add(type, id), 'entry')
     const img = el(b, 'img')
@@ -798,6 +1026,96 @@ for (const k of ['layout', 'theme', 'card', 'access'])
     mode = k
     inspect()
   }
+function entityPicker(parent, label, current, options, commit) {
+  const box = el(parent, 'div', '', 'entity-picker')
+  const input = el(el(box, 'label', label), 'input')
+  const list = el(box, 'div', '', 'entity-options')
+  list.id = 'entities-' + label.replaceAll(' ', '-')
+  list.setAttribute('role', 'listbox')
+  list.setAttribute('aria-label', label)
+  input.setAttribute('role', 'combobox')
+  input.setAttribute('aria-controls', list.id)
+  input.setAttribute('aria-autocomplete', 'list')
+  input.autocomplete = 'off'
+  input.spellcheck = false
+  let matches, active
+  function close() {
+    list.hidden = true
+    list.replaceChildren()
+    input.setAttribute('aria-expanded', 'false')
+    input.removeAttribute('aria-activedescendant')
+    input.value = current
+    input.placeholder = 'Search name or entity ID'
+  }
+  function select(id) {
+    input.blur()
+    if (current !== id) commit(id)
+  }
+  function appendPage() {
+    const start = list.childElementCount
+    for (const id of matches.slice(start, start + 50)) {
+      const item = el(list, 'div', id ? catalog[id]?.name || id : 'None')
+      item.id = list.id + '-' + list.childElementCount
+      item.setAttribute('role', 'option')
+      item.setAttribute('aria-selected', String(id === current))
+      if (catalog[id]?.name && catalog[id].name !== id) el(item, 'small', id)
+      item.onclick = () => select(id)
+    }
+  }
+  function highlight(i) {
+    list.children[active]?.classList.remove('highlight')
+    active = i
+    if (i >= list.childElementCount) appendPage()
+    const item = list.children[i]
+    if (!item) return input.removeAttribute('aria-activedescendant')
+    input.setAttribute('aria-activedescendant', item.id)
+    item.classList.add('highlight')
+    item.scrollIntoView({ block: 'nearest' })
+  }
+  function filter() {
+    const words = input.value.toLowerCase().trim().split(/\s+/)
+    matches = options.filter((id) => {
+      const text = (id + ' ' + (catalog[id]?.name || '')).toLowerCase()
+      return words.every((word) => text.includes(word))
+    })
+    if (!words[0] && current) matches.unshift('')
+    list.replaceChildren()
+    list.scrollTop = 0
+    appendPage()
+    if (!matches.length) hint(list, 'No matching entities')
+    highlight(words[0] && matches.length ? 0 : -1)
+  }
+  list.onmousedown = (event) => event.preventDefault()
+  list.onscroll = () => {
+    if (!list.hidden && list.scrollTop + list.clientHeight >= list.scrollHeight - 50) appendPage()
+  }
+  input.onfocus = () => {
+    input.value = ''
+    input.setAttribute('aria-expanded', 'true')
+    const bounds = input.getBoundingClientRect()
+    const panel = $('inspector').getBoundingClientRect()
+    const below = Math.min(panel.bottom, window.innerHeight) - bounds.bottom
+    list.classList.toggle('above', below < 216 && below < bounds.top - Math.max(0, panel.top))
+    list.hidden = false
+    filter()
+  }
+  input.oninput = filter
+  input.onblur = close
+  input.onkeydown = (event) => {
+    if (event.isComposing) return
+    if (event.key === 'Escape') input.blur()
+    else if (event.key === 'Enter' && active >= 0) select(matches[active])
+    else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (matches.length)
+        highlight(
+          Math.max(0, Math.min(matches.length - 1, active + (event.key === 'ArrowDown' ? 1 : -1)))
+        )
+    } else return
+    event.preventDefault()
+  }
+  close()
+  return input
+}
 function inspect() {
   const p = $('fields')
   p.replaceChildren()
@@ -831,6 +1149,7 @@ function inspect() {
       },
       type
     )
+    n.dataset.field = key
     return n
   }
   const g = d.grid,
@@ -838,17 +1157,12 @@ function inspect() {
     s = d.style
   const choices = [...new Set([...Object.keys(catalog), ...Object.keys(d.entities)])].sort()
   const choose = (parent, label, id, fn, options = choices) =>
-    field(
-      parent,
-      label,
-      id || '',
-      (v) =>
-        change(() => {
-          fn(v)
-          grant(v)
-          clean()
-        }),
-      [['', 'None'], ...options]
+    entityPicker(parent, label, id || '', options, (v) =>
+      change(() => {
+        fn(v)
+        grant(v)
+        clean()
+      })
     )
   function permissions(id) {
     const r = d.entities[id],
@@ -862,12 +1176,12 @@ function inspect() {
         'Sensitive or unclassified. Check indirect effects, including automations.',
         'warning'
       )
-      prop(p, r, 'sensitive', 'I approve access to this entity', 'checkbox')
+      prop(p, r, 'sensitive', 'I approve access to this entity', 'checkbox').dataset.permission = id
     }
     hint(p, 'Applies to this entity across every page.')
     const actions = info?.actions || []
     if (!actions.length && !r.actions.length) return hint(p, 'Read only')
-    field(
+    const readOnly = field(
       p,
       'Read only',
       !r.actions.length,
@@ -877,6 +1191,8 @@ function inspect() {
         }),
       'checkbox'
     )
+    readOnly.dataset.field = 'actions'
+    readOnly.dataset.permission = id
     for (const a of new Set([...actions, ...r.actions])) {
       field(
         p,
@@ -891,7 +1207,14 @@ function inspect() {
       if (r.actions.includes(a) && ['set_temperature', 'brightness', 'percentage'].includes(a)) {
         const key = a.replace('set_', ''),
           l = line(p)
-        prop(l, r.limits, 'min_' + key, 'Minimum', 'number', key === 'temperature' ? 18 : 1)
+        prop(
+          l,
+          r.limits,
+          'min_' + key,
+          'Minimum',
+          'number',
+          key === 'temperature' ? 18 : 1
+        ).dataset.permission = id
         prop(
           l,
           r.limits,
@@ -899,7 +1222,7 @@ function inspect() {
           'Maximum',
           'number',
           key === 'temperature' ? 28 : key === 'percentage' ? 100 : 255
-        )
+        ).dataset.permission = id
       }
     }
   }
@@ -969,7 +1292,7 @@ function inspect() {
         (v) => change(() => (a[key] = v.split(/[\s,]+/).filter(Boolean))),
         'textarea',
         { rows: 3 }
-      )
+      ).dataset.field = key
     }
     hint(p, 'Empty lists deny all devices. Assign one address or network per line.')
     prop(p, a, 'require_device', 'Also require a device key', 'checkbox')
@@ -995,11 +1318,15 @@ function inspect() {
     el(p, 'h2', prettify(c.type))
     const media = c.type === 'media_player'
     const light = c.type === 'light' || c.type === 'brightness'
-    if (media || light) {
-      const presets = [
-        ['1x1', 'Compact · 1 × 1'],
-        media ? ['2x2', 'Large · 2 × 2'] : ['2x1', 'Wide · 2 × 1']
-      ]
+    const isSwitch = c.type === 'switch' || /^(switch|input_boolean)\./.test(c.entity)
+    const cover = c.type === 'cover'
+    if (media || light || cover) {
+      const presets = cover
+        ? [
+            ['2x1', 'Wide · 2 × 1'],
+            ['1x2', 'Vertical · 1 × 2']
+          ]
+        : [['1x1', 'Compact · 1 × 1'], media ? ['2x2', 'Large · 2 × 2'] : ['2x1', 'Wide · 2 × 1']]
       const size = c.w + 'x' + c.h
       if (!presets.some(([key]) => key === size))
         presets.unshift([size, 'Custom · ' + c.w + ' × ' + c.h])
@@ -1018,7 +1345,12 @@ function inspect() {
         presets
       )
       if (media) hint(p, 'Use 2 × 2 for track details.')
-      else if (c.w === 1) {
+      else if (cover) {
+        if (c.w !== 1 || c.h < 2) hint(p, 'Open, Stop and Close appear when granted.')
+        else if (c.entity && !catalog[c.entity]?.actions?.includes('set_cover_position'))
+          hint(p, 'Position control is unavailable for this cover. Use Wide for button controls.')
+        else hint(p, 'Grant Set cover position to use the slider. Choose Wide for button controls.')
+      } else if (c.w === 1) {
         prop(p, c, 'compact_dimmer', 'Show vertical dimmer', 'checkbox', true)
         hint(
           p,
@@ -1031,10 +1363,10 @@ function inspect() {
         choose(p, 'Member ' + (i + 1), id, (v) => {
           if (v) c.items[i] = v
           else c.items.splice(i, 1)
-        })
+        }).dataset.field = 'member-' + i
       choose(p, 'Add member', '', (v) => {
         if (v) c.items.push(v)
-      })
+      }).dataset.field = 'items'
     } else if (!fixed.includes(c.type))
       choose(
         p,
@@ -1044,12 +1376,8 @@ function inspect() {
           if (v) c.entity = v
           else delete c.entity
         },
-        media || light
-          ? choices.filter(
-              (id) => id === c.entity || id.startsWith(media ? 'media_player.' : 'light.')
-            )
-          : choices
-      )
+        choices.filter((id) => fitsCard(c, id))
+      ).dataset.field = 'entity'
     if (!['divider', 'text', 'heading'].includes(c.type))
       prop(p, c, 'name', 'Display name', 'text', '', true)
     if (['heading', 'text'].includes(c.type)) prop(p, c, 'text', 'Text', 'textarea')
@@ -1060,11 +1388,11 @@ function inspect() {
         c.page,
         (v) => change(() => (c.page = Number(v))),
         d.pages.map((v, i) => [String(i), v.name])
-      )
+      ).dataset.field = 'page'
     if (c.type === 'clock') prop(p, c, 'hour12', '12 hour time', 'checkbox')
     if (c.entity && (!media || (c.w >= 2 && c.h >= 2)))
       prop(p, c, 'icon', 'Icon', [['', 'Automatic'], ...config.icons], '', true)
-    if (c.entity && !media && !light) {
+    if (c.entity && !media && !light && !isSwitch && !cover) {
       prop(p, c, 'unit', 'Unit override', 'text', '', true)
       field(
         p,
@@ -1087,7 +1415,7 @@ function inspect() {
     choose(p, 'Visible when', c.when?.entity, (v) => {
       if (v) c.when = { entity: v, state: 'on' }
       else delete c.when
-    })
+    }).dataset.field = 'when'
     if (c.when) prop(p, c.when, 'state', 'State equals')
     btn(
       p,
@@ -1100,7 +1428,7 @@ function inspect() {
         }),
       'block danger'
     )
-    for (const id of c.items || [c.entity]) if (id) permissions(id)
+    for (const id of new Set(linked(c))) permissions(id)
   } else {
     el(p, 'h2', 'Theme')
     for (const t of config.themes) {

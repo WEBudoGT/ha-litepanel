@@ -8,7 +8,8 @@ and one WebSocket. Home Assistant credentials stay on the server.
 ![Living room dashboard with climate, lights, media controls and fan](docs/viewer.png)
 
 Tap the up arrow to hide the header. A thin strip highlights your current
-page. Swipe left or right to change pages and down to restore the header.
+page. Swipe left or right to change pages. Swipe down or tap the small
+down arrow below the strip to restore the header.
 [See the hidden header and compact dimmer](docs/compact.png).
 
 ## Try it without Home Assistant
@@ -29,6 +30,18 @@ launch and persists changes in ignored `litepanel/data/demo/`. Stop with
 Ctrl+C. Port 8099 in development is local-only and has no user login.
 
 ![Visual editor with entity library, canvas and properties](docs/editor.png)
+
+Select a card and search **Entity** by name or ID. The editor filters
+the results to match the card. [See the entity picker](docs/entity-picker.png).
+
+Search **Cards** for **Blinds** to add a Cover card. Choose the
+[wide buttons or vertical position slider](docs/blinds.png).
+If a field fails validation when saving, the editor opens the affected page,
+[highlights the card and focuses the field](docs/save-error.png).
+
+[Review permissions](docs/review.png) shows viewer access, actions and
+limits. Search by name or ID and filter for controls, read-only entities
+or sensitive access that needs review.
 
 ## Install as a Home Assistant app
 

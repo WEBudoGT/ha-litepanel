@@ -49,7 +49,7 @@ function view(d: Dashboard, revision: string) {
   const entities = Object.fromEntries(
     Object.entries(d.entities).map(([id, r]) => [id, { actions: r.actions, limits: r.limits }])
   )
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${html(d.name)}</title><link rel="icon" href="../icons/light.svg"><link rel="stylesheet" href="../view.css"><body class="viewer ${d.theme}"><header id="bar"><strong>${html(d.name)}</strong><nav id="tabs">${d.pages.map((p) => '<button>' + html(p.name) + '</button>').join('')}</nav><span id="connection">Connecting…</span><button id="hide-header" type="button" aria-controls="bar" aria-label="Hide header" title="Hide header · Swipe down to restore"></button></header><main id="panel" data-config="${html(JSON.stringify({ ...layout, entities, revision }))}">${d.pages[0].cards.map(() => '<div class="lp-frame"></div>').join('')}</main><script src="../view.js"></script></body></html>`
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${html(d.name)}</title><link rel="icon" href="../icons/light.svg"><link rel="stylesheet" href="../view.css"><body class="viewer ${d.theme}"><header id="bar"><strong>${html(d.name)}</strong><nav id="tabs">${d.pages.map((p) => '<button>' + html(p.name) + '</button>').join('')}</nav><span id="connection">Connecting…</span><button id="hide-header" type="button" aria-controls="bar" aria-label="Hide header" title="Hide header"></button></header><button id="show-header" type="button" aria-controls="bar" aria-label="Show header" title="Show header"></button><main id="panel" data-config="${html(JSON.stringify({ ...layout, entities, revision }))}">${d.pages[0].cards.map(() => '<div class="lp-frame"></div>').join('')}</main><script src="../view.js"></script></body></html>`
 }
 function origin(req: IncomingMessage, admin: boolean, opts: Options) {
   const o = req.headers.origin
@@ -290,12 +290,25 @@ export function panel(ha: HA, opts: Options) {
     switch (path) {
       case '/api/save': {
         const doc = validate(b.doc)
-        for (const p of doc.pages)
-          for (const c of p.cards)
-            if (c.icon && !icons.includes(c.icon)) throw Error('Unknown icon ' + c.icon)
+        for (const [page, p] of doc.pages.entries())
+          for (const [index, c] of p.cards.entries())
+            if (c.icon && !icons.includes(c.icon))
+              throw new z.ZodError([
+                {
+                  code: 'custom',
+                  path: ['pages', page, 'cards', index, 'icon'],
+                  message: 'Unknown icon ' + c.icon
+                }
+              ])
         for (const [id, r] of Object.entries(doc.entities))
           if (doc.enabled && !r.sensitive && risky(id, ha.info.get(id)))
-            throw Error('Review sensitive or unclassified entity ' + id)
+            throw new z.ZodError([
+              {
+                code: 'custom',
+                path: ['entities', id, 'sensitive'],
+                message: 'Review sensitive or unclassified entity ' + id
+              }
+            ])
         const row = store.save(doc, b.previous, b.rev)
         if (b.previous) revoke(b.previous)
         opts.log?.debug(b.previous ? 'Dashboard updated' : 'Dashboard created')
@@ -463,7 +476,12 @@ export function panel(ha: HA, opts: Options) {
             : e instanceof Error
               ? e.message
               : 'Invalid request'
-        return reply(400, JSON.stringify({ error }), 'application/json')
+        const issue = e instanceof z.ZodError ? e.issues[0] : undefined
+        return reply(
+          400,
+          JSON.stringify({ error, path: issue?.path, message: issue?.message }),
+          'application/json'
+        )
       }
     })
     server.on('upgrade', (req, socket, head) => {

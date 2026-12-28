@@ -68,6 +68,44 @@ test(
     assert.equal(f.m.calls.length, 0)
   }
 )
+test('cover position requires its own grant and current device support', async (t) => {
+  const f = await fixture()
+  t.after(f.close)
+  const row = f.app.store.rows.get('living-room')
+  const doc = structuredClone(row.doc)
+  const id = 'cover.shades'
+  doc.entities[id] = { actions: ['open_cover', 'close_cover', 'stop_cover'] }
+  const wide = f.app.store.save(doc, doc.id, row.rev)
+  const open = () => connect(f.viewer + '/d/living-room', f.viewer)
+  const first = await open()
+  assert.equal((await first.read()).entities[id].current_position, 65)
+  const request = JSON.stringify({
+    type: 'action',
+    id,
+    action: 'set_cover_position',
+    value: 0,
+    requestId: 1
+  })
+  first.ws.send(request)
+  assert.equal((await first.read()).ok, false)
+  first.ws.close()
+  doc.entities[id].actions.push('set_cover_position')
+  f.app.store.save(doc, doc.id, wide.rev)
+  const { ws, read } = await open()
+  await read()
+  ws.send(request)
+  const updates = [await read(), await read()]
+  assert.equal(updates.find((m) => m.type === 'state').current_position, 0)
+  assert.equal(updates.find((m) => m.type === 'ack').ok, true)
+  assert.deepEqual(f.m.calls[0].service_data, { position: 0 })
+  f.m.update(id, 'open', { supported_features: 11, current_position: 120 })
+  const state = await read()
+  assert.equal(state.current_position, undefined)
+  assert.deepEqual(state.actions, ['open_cover', 'stop_cover', 'close_cover'])
+  ws.send(request)
+  assert.equal((await read()).ok, false)
+  assert.equal(f.m.calls.length, 1)
+})
 test('media capabilities narrow grants on the live socket and never relay arbitrary media', async (t) => {
   const f = await fixture()
   t.after(f.close)

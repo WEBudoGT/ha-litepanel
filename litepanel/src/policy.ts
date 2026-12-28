@@ -38,6 +38,12 @@ export function peer(address: string, forwarded: string | undefined, trust: stri
   return current
 }
 const toggles = ['turn_on', 'turn_off']
+const coverFeatures: Record<string, number> = {
+  open_cover: 1,
+  stop_cover: 8,
+  close_cover: 2,
+  set_cover_position: 4
+}
 // HA MediaPlayerEntityFeature masks. Volume steps also work with VOLUME_SET.
 const mediaFeatures: Record<string, number> = {
   media_play: 16384,
@@ -54,7 +60,7 @@ export const controls: Record<string, string[]> = {
   switch: toggles,
   fan: [...toggles, 'percentage'],
   climate: ['set_temperature'],
-  cover: ['open_cover', 'stop_cover', 'close_cover'],
+  cover: Object.keys(coverFeatures),
   button: ['press'],
   input_button: ['press'],
   input_boolean: toggles,
@@ -133,7 +139,7 @@ const card = z.strictObject({
   w: int(1, 48),
   h: int(1, 48),
   entity: entity.optional(),
-  items: z.array(entity).min(1).max(32).optional(),
+  items: z.array(entity).min(1, 'Select at least one member').max(32).optional(),
   name: label.optional(),
   icon: z
     .string()
@@ -196,29 +202,38 @@ export const schema = z
       .max(20)
   })
   .superRefine((d, ctx) => {
-    const err = (message: string) => ctx.addIssue({ code: 'custom', message })
+    const err = (message: string, path: (string | number)[] = []) =>
+      ctx.addIssue({ code: 'custom', message, path })
     if (Object.keys(d.entities).length > 300) err('Maximum 300 entities')
     for (const [id, r] of Object.entries(d.entities)) {
       const domain = id.split('.')[0]
       if (r.actions.some((a) => !Object.hasOwn(controls, domain) || !controls[domain].includes(a)))
-        err('Invalid action for ' + id)
+        err('Invalid action for ' + id, ['entities', id, 'actions'])
       for (const kind of ['temperature', 'brightness', 'percentage'] as const) {
         const [lo, hi] = bounds(kind, r.limits)
-        if (lo > hi) err('Reversed limits for ' + id)
+        if (lo > hi) err('Reversed limits for ' + id, ['entities', id, 'limits', 'min_' + kind])
       }
     }
-    for (const p of d.pages)
-      for (const c of p.cards) {
+    for (const [page, p] of d.pages.entries())
+      for (const [index, c] of p.cards.entries()) {
+        const at = (key: string) => ['pages', page, 'cards', index, key]
         if (c.x + c.w > d.grid.cols || c.y + c.h > d.grid.rows)
-          err('Card outside grid on ' + p.name)
-        if (many.includes(c.type) ? !c.items : !fixed.includes(c.type) && !c.entity)
-          err('Select entities for ' + c.type)
-        if (c.type === 'media_player' && !c.entity?.startsWith('media_player.'))
-          err('Select a media player entity')
-        for (const id of [c.entity, c.when?.entity, ...(c.items || [])])
-          if (id && !d.entities[id]) err('Missing read permission for ' + id)
+          err('Card outside grid on ' + p.name, at(c.x + c.w > d.grid.cols ? 'w' : 'h'))
+        if (many.includes(c.type)) {
+          if (!c.items) err('Select members for ' + c.type, at('items'))
+        } else if (!fixed.includes(c.type) && !c.entity)
+          err('Select an entity for ' + c.type.replaceAll('_', ' '), at('entity'))
+        else if (c.type === 'media_player' && !c.entity?.startsWith('media_player.'))
+          err('Select a media player entity', at('entity'))
+        if (c.entity && !d.entities[c.entity])
+          err('Missing read permission for ' + c.entity, at('entity'))
+        if (c.when && !d.entities[c.when.entity])
+          err('Missing read permission for ' + c.when.entity, at('when'))
+        c.items?.forEach((id, i) => {
+          if (!d.entities[id]) err('Missing read permission for ' + id, [...at('items'), i])
+        })
         if (c.type === 'navigation' && (c.page === undefined || !d.pages[c.page]))
-          err('Choose a navigation page')
+          err('Choose a navigation page', at('page'))
       }
   })
 export type Dashboard = z.infer<typeof schema>
@@ -265,8 +280,7 @@ export function available(id: string, s: State) {
     }
     if (a === 'brightness') return !!s.dimmable
     if (a === 'percentage' || a === 'set_temperature') return !!(f & 1)
-    if (domain === 'cover')
-      return !!(f & ({ open_cover: 1, close_cover: 2, stop_cover: 4 } as Record<string, number>)[a])
+    if (domain === 'cover') return !!(f & coverFeatures[a])
     return true
   })
 }
@@ -292,7 +306,11 @@ export function service(d: Dashboard, m: z.infer<typeof command>, s?: State, met
   )
     throw Error('Denied')
   const data: Record<string, number | boolean> = {}
-  if (['set_temperature', 'percentage', 'brightness'].includes(action)) {
+  if (action === 'set_cover_position') {
+    if (value === undefined || !Number.isInteger(value) || value < 0 || value > 100)
+      throw Error('Invalid cover position')
+    data.position = value
+  } else if (['set_temperature', 'percentage', 'brightness'].includes(action)) {
     const key =
       action === 'set_temperature' ? 'temperature' : (action as 'percentage' | 'brightness')
     const [lo, hi] = bounds(key, r.limits)
