@@ -11,10 +11,12 @@ The editor and preview work while the direct viewer is disabled.
 
 ## Build a dashboard
 
-1. Start with the blank canvas or use **Dashboards** to create, duplicate,
-   open, import or delete. Deletion asks for confirmation. Copies start
-   disabled and omit device keys. A slug must be unique and use lowercase
-   letters, digits or hyphens. Changing it also changes bookmarked URLs.
+1. Open **Dashboards → Create dashboard** to name a new dashboard and choose
+   its viewer URL slug. The editor suggests an available slug. Save the
+   new dashboard, then use **Dashboards** to switch among saved dashboards,
+   duplicate, import or delete them. Copies start disabled and omit device
+   keys. A slug must be unique and use lowercase letters, digits or hyphens.
+   Changing it also changes bookmarked URLs.
 2. In **Layout** set the display name, slug, grid and target resolution.
    Rotate swaps width and height. For a Xoom try 1280×800 and 6 columns by
    4 rows. Stretch scales grid cells to the available viewport. Turn it
@@ -25,7 +27,9 @@ The editor and preview work while the direct viewer is disabled.
    its entity on the right. Drag a selected card to move it. The corner
    handle snaps its size to grid cells. Overlap is possible. Move a card
    or adjust its span if another card is behind it. Use the zoom percentage
-   to fit again. Arrows undo and redo edits.
+   to fit again. Arrows undo and redo edits. The viewer automatically scales
+   content in crowded cards to avoid scrollbars. Enlarge a crowded card in
+   the editor if the resulting text or touch controls are too small.
 4. Select **Card** to change the label, icon, color, type size, numeric
    precision, unit or visibility condition. An equality condition controls
    visibility in preview and on the tablet. Editing keeps hidden cards
@@ -34,7 +38,9 @@ The editor and preview work while the direct viewer is disabled.
    for paired room sensors. Weather shows current conditions.
 5. Add pages using **＋ Page**. **Edit page** changes the title or removes a
    page. Navigation buttons jump to a chosen page. Check destinations after
-   deleting pages. The viewer also has a tab bar.
+   deleting pages. On the viewer, use the tabs or swipe left for the next
+   page and right for the previous page. **Hide header** expands the
+   dashboard. Swipe down on the dashboard or select **Show header** to restore it.
 6. Try **Style** for live previews of ha-dark, daylight, glass, hearth,
    ink, sage, soft, bauhaus and terminal. Selecting a base replaces overrides.
    Name a custom style and adjust six colors, type size, radius, spacing or
@@ -121,6 +127,12 @@ location / {
 ```
 
 ## Tablet setup and troubleshooting
+
+For more detail in the Home Assistant app **Log** tab, enable **Debug logging**
+in **Configuration**, save, then restart the app. Debug output includes Home
+Assistant connection and retry activity, dashboard changes and viewer action
+outcomes. It omits credentials, raw messages and entity states. For Compose
+development, set `DEBUG_LOGGING=1` before starting the containers.
 
 Use a dedicated Firefox profile, landscape orientation, normal page zoom,
 a reserved IP and a bookmark to the viewer. Avoid storing an HA login on

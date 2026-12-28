@@ -6,6 +6,7 @@ import { HA } from './ha.js'
 import { panel } from './server.js'
 import { network } from './policy.js'
 import { atomic } from './store.js'
+import { createLogger } from './log.js'
 const env = process.env,
   supervised = !!env.SUPERVISOR_TOKEN
 const root = env.DATA_DIR || '/data'
@@ -15,6 +16,7 @@ if (!supervised && !['local', 'compose'].includes(dev || ''))
 mkdirSync(root, { recursive: true, mode: 0o700 })
 const options = z
   .object({
+    debug_logging: z.boolean().default(false),
     viewer_enabled: z.boolean().default(false),
     trusted_proxies: z.array(network).default([]),
     viewer_origin: z
@@ -26,6 +28,7 @@ const options = z
     supervised
       ? JSON.parse(readFileSync(join(root, 'options.json'), 'utf8'))
       : {
+          debug_logging: env.DEBUG_LOGGING === '1',
           viewer_enabled: env.VIEWER_ENABLED === '1',
           trusted_proxies: env.TRUSTED_PROXIES?.split(',').filter(Boolean),
           viewer_origin: env.VIEWER_ORIGIN
@@ -47,21 +50,26 @@ const endpoint = new URL(url)
 if (endpoint.protocol === 'http:') endpoint.protocol = 'ws:'
 if (endpoint.protocol === 'https:') endpoint.protocol = 'wss:'
 if (endpoint.pathname === '/') endpoint.pathname = '/api/websocket'
-const ha = new HA(endpoint.href, endpoint.hostname === 'mock' ? '' : token || '')
+const log = createLogger(options.debug_logging)
+const ha = new HA(endpoint.href, endpoint.hostname === 'mock' ? '' : token || '', undefined, log)
 const app = panel(ha, {
+  log,
   dev,
   root,
   enabled: options.viewer_enabled,
   trusted: options.trusted_proxies,
   viewerOrigin: options.viewer_origin || undefined
 })
-app.admin.listen(8099, dev === 'local' ? '127.0.0.1' : '::')
-if (options.viewer_enabled)
-  app.viewer.listen(dev === 'local' ? 8090 : 8080, dev === 'local' ? '127.0.0.1' : '::')
+const bindAddress = dev === 'local' ? '127.0.0.1' : '::'
+app.admin.listen(8099, bindAddress, () => log.info('Admin listener ready on port 8099'))
+if (options.viewer_enabled) {
+  const port = dev === 'local' ? 8090 : 8080
+  app.viewer.listen(port, bindAddress, () => log.info(`Viewer listener ready on port ${port}`))
+} else log.info('Viewer listener disabled')
 ha.start()
-console.log('HA-LitePanel started. Viewer ' + (options.viewer_enabled ? 'enabled' : 'disabled'))
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.once(signal, () => {
+    log.info('Stopping HA-LitePanel')
     app.close()
     setTimeout(() => process.exit(0), 2000).unref()
   })

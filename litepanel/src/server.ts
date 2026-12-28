@@ -6,6 +6,7 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
 import QR from 'qrcode'
 import { HA } from './ha.js'
+import type { Logger } from './log.js'
 import { Store, validate, encode, decode, hash } from './store.js'
 import {
   allowed,
@@ -26,6 +27,7 @@ type Options = {
   enabled: boolean
   trusted: string[]
   viewerOrigin?: string
+  log?: Logger
 }
 const base = new URL('./public/', import.meta.url)
 const icons = readdirSync(new URL('icons/', base)).map((s) => s.slice(0, -4))
@@ -46,7 +48,7 @@ function view(d: Dashboard, revision: string) {
   const entities = Object.fromEntries(
     Object.entries(d.entities).map(([id, r]) => [id, { actions: r.actions, limits: r.limits }])
   )
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${html(d.name)}</title><link rel="icon" href="../icons/light.svg"><link rel="stylesheet" href="../view.css"><body class="viewer ${d.theme}"><header id="bar"><strong>${html(d.name)}</strong><nav id="tabs">${d.pages.map((p) => '<button>' + html(p.name) + '</button>').join('')}</nav><span id="connection">Connecting…</span></header><main id="panel" data-config="${html(JSON.stringify({ ...layout, entities, revision }))}">${d.pages[0].cards.map(() => '<div class="lp-frame"></div>').join('')}</main><script src="../view.js"></script></body></html>`
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${html(d.name)}</title><link rel="icon" href="../icons/light.svg"><link rel="stylesheet" href="../view.css"><body class="viewer ${d.theme}"><header id="bar"><strong>${html(d.name)}</strong><nav id="tabs">${d.pages.map((p) => '<button>' + html(p.name) + '</button>').join('')}</nav><span id="connection">Connecting…</span><button id="hide-header" type="button" aria-controls="bar">Hide header</button></header><button id="show-header" type="button" aria-controls="bar" hidden>Show header</button><main id="panel" data-config="${html(JSON.stringify({ ...layout, entities, revision }))}">${d.pages[0].cards.map(() => '<div class="lp-frame"></div>').join('')}</main><script src="../view.js"></script></body></html>`
 }
 function origin(req: IncomingMessage, admin: boolean, opts: Options) {
   const o = req.headers.origin
@@ -109,6 +111,11 @@ export function panel(ha: HA, opts: Options) {
     wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false })
   const csrf = randomBytes(24).toString('hex')
   const loginChallenge = randomBytes(24).toString('hex')
+  opts.log?.debug(
+    `Loaded ${store.rows.size} dashboards with ${store.warnings.length} storage warnings`
+  )
+  if (store.warnings.length)
+    opts.log?.warn('Dashboard recovery reported warnings. See editor Diagnostics.')
   type Client = {
     ws: WebSocket
     ip: string
@@ -185,6 +192,7 @@ export function panel(ha: HA, opts: Options) {
   function connected(ws: WebSocket, ip: string, version: string, doc?: Dashboard) {
     const c: Client = { ws, doc, ip, version, last: Date.now(), error: '', alive: true }
     clients.add(c)
+    opts.log?.debug(doc ? 'Viewer connected' : 'Editor connected')
     const ids = Object.keys(doc?.entities || {})
     if (!doc) admins.add(c)
     for (const id of ids) {
@@ -200,6 +208,7 @@ export function panel(ha: HA, opts: Options) {
     })
     ws.on('close', () => {
       clients.delete(c)
+      opts.log?.debug(doc ? 'Viewer disconnected' : 'Editor disconnected')
       admins.delete(c)
       for (const id of ids) {
         const set = index.get(id)!
@@ -223,9 +232,11 @@ export function panel(ha: HA, opts: Options) {
         requestId = msg.requestId
         const action = service(doc, msg, ha.states.get(msg.id), ha.info.get(msg.id))
         await ha.call(action)
+        opts.log?.debug('Viewer action acknowledged by Home Assistant')
         send(c, { type: 'ack', requestId, ok: true })
       } catch {
         c.error = 'Action rejected or failed'
+        opts.log?.debug('Viewer action rejected or failed')
         send(c, { type: 'ack', requestId, ok: false })
       }
     })
@@ -243,11 +254,13 @@ export function panel(ha: HA, opts: Options) {
             throw Error('Review sensitive or unclassified entity ' + id)
         const row = store.save(doc, b.previous, b.rev)
         if (b.previous) revoke(b.previous)
+        opts.log?.debug(b.previous ? 'Dashboard updated' : 'Dashboard created')
         return row
       }
       case '/api/delete':
         store.remove(b.id, b.rev)
         revoke(b.id)
+        opts.log?.debug('Dashboard deleted')
         return {}
       case '/api/export':
         return { yaml: encode(validate(b.doc)) }

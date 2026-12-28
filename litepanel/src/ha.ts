@@ -1,6 +1,7 @@
 import { WebSocket } from 'ws'
 import { EventEmitter } from 'node:events'
 import { available, risky, type Info, type State } from './policy.js'
+import type { Logger } from './log.js'
 export function project(entity: any): State {
   const a = entity?.attributes || {},
     s: State = { state: String(entity?.state ?? 'unavailable').slice(0, 255) }
@@ -36,7 +37,8 @@ export class HA extends EventEmitter {
   constructor(
     private url: string,
     private token: string,
-    private timeout = 12000
+    private timeout = 12000,
+    private log?: Logger
   ) {
     super()
   }
@@ -46,6 +48,7 @@ export class HA extends EventEmitter {
       if (this.socket?.readyState !== WebSocket.OPEN) return reject(Error('Offline'))
       const timer = setTimeout(() => {
         this.pending.delete(id)
+        this.lastError = 'Request timed out'
         reject(Error('HA timeout'))
         this.socket?.terminate()
       }, this.timeout)
@@ -99,6 +102,8 @@ export class HA extends EventEmitter {
   }
   start(attempt = 0) {
     if (this.stopped || this.socket) return
+    this.lastError = ''
+    this.log?.debug(`Connecting to Home Assistant (attempt ${attempt + 1})`)
     const socket = (this.socket = new WebSocket(this.url, {
       perMessageDeflate: false,
       handshakeTimeout: this.timeout,
@@ -106,9 +111,15 @@ export class HA extends EventEmitter {
     }))
     let alive = true,
       auth = false
-    const deadline = setTimeout(() => socket.terminate(), this.timeout * 2)
+    const deadline = setTimeout(() => {
+      this.lastError = 'Connection setup timed out'
+      socket.terminate()
+    }, this.timeout * 2)
     const heartbeat = setInterval(() => {
-      if (!alive) return socket.terminate()
+      if (!alive) {
+        this.lastError = 'Heartbeat timed out'
+        return socket.terminate()
+      }
       if (socket.readyState === WebSocket.OPEN) {
         alive = false
         socket.ping()
@@ -119,7 +130,7 @@ export class HA extends EventEmitter {
       this.lastActivity = Date.now()
     })
     socket.on('error', () => {
-      this.lastError = 'Connection error'
+      this.lastError ||= 'Connection error'
     })
     socket.on('close', () => {
       clearTimeout(deadline)
@@ -129,11 +140,14 @@ export class HA extends EventEmitter {
       for (const p of this.pending.values()) p.reject()
       this.pending.clear()
       this.emit('status', false)
-      if (!this.stopped)
-        this.retry = setTimeout(
-          () => this.start(attempt + 1),
+      if (!this.stopped) {
+        this.log?.warn(`Home Assistant disconnected (${this.lastError || 'socket closed'})`)
+        const delay = Math.round(
           Math.min(30000, 400 * 2 ** Math.min(7, attempt)) * (0.75 + Math.random() / 2)
         )
+        this.log?.debug(`Retrying Home Assistant in ${delay} ms`)
+        this.retry = setTimeout(() => this.start(attempt + 1), delay)
+      }
     })
     // Subscribe before taking the snapshot. Replay changes that arrive during discovery.
     const buffer = new Map<string, any>()
@@ -172,6 +186,8 @@ export class HA extends EventEmitter {
       attempt = 0
       this.lastError = ''
       this.online = true
+      this.log?.info('Home Assistant connected')
+      this.log?.debug(`State synchronized (${this.states.size} entities)`)
       this.emit('status', true)
     }
     socket.on('message', (raw) => {
@@ -186,7 +202,7 @@ export class HA extends EventEmitter {
         } else if (msg.type === 'auth_ok' && !auth) {
           auth = true
           sync().catch(() => {
-            this.lastError = 'Synchronization failed'
+            this.lastError ||= 'Synchronization failed'
             socket.terminate()
           })
         } else if (msg.type === 'result') {
@@ -200,6 +216,7 @@ export class HA extends EventEmitter {
           else this.store(id, state)
         }
       } catch {
+        this.lastError = 'Invalid Home Assistant message'
         socket.terminate()
       }
     })

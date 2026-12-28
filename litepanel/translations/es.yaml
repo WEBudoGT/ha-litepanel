@@ -1,4 +1,7 @@
 configuration:
+  debug_logging:
+    name: Registro de depuración
+    description: Muestra la actividad de conexiones y paneles en la pestaña de registro. Reinicia la aplicación para aplicar el cambio.
   viewer_enabled:
     name: Activar visor
     description: Asigna también un puerto de red y autoriza direcciones en cada panel.

@@ -1,4 +1,7 @@
 configuration:
+  debug_logging:
+    name: Debug logging
+    description: Show connection and dashboard activity in the Log tab. Restart the app after changing this option.
   viewer_enabled:
     name: Enable viewer
     description: Also assign a host port in Network and configure each dashboard allowlist.

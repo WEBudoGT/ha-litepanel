@@ -1,5 +1,5 @@
 name: HA-LitePanel
-version: "0.1.0"
+version: "0.2.0"
 slug: ha_litepanel
 description: Local dashboards for low-power wall tablets with a visual editor
 arch: [amd64, aarch64]
@@ -14,10 +14,12 @@ panel_title: LitePanel
 ports:
   8080/tcp: null
 options:
+  debug_logging: false
   viewer_enabled: false
   trusted_proxies: []
   viewer_origin: ""
 schema:
+  debug_logging: bool
   viewer_enabled: bool
   trusted_proxies:
     - str

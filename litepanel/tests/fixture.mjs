@@ -10,7 +10,12 @@ export async function fixture(options = {}) {
   const root = mkdtempSync(join(tmpdir(), 'lite-'))
   const m = mock()
   await once(m.server, 'listening')
-  const ha = new HA('ws://127.0.0.1:' + m.server.address().port + '/api/websocket', '', 1000)
+  const ha = new HA(
+    'ws://127.0.0.1:' + m.server.address().port + '/api/websocket',
+    '',
+    1000,
+    options.log
+  )
   const app = panel(ha, { dev: 'local', root, enabled: true, trusted: [], ...options })
   for (const id of ['living-room', 'benchmark'])
     app.store.save(decode(readFileSync('examples/' + id + '.yaml', 'utf8')))

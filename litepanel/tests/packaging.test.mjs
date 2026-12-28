@@ -15,6 +15,8 @@ test('source installation and private editor', () => {
   const app = yaml('config.yaml')
   assert.deepEqual(app.ports, { '8080/tcp': null })
   assert.equal(app.options.viewer_enabled, false)
+  assert.equal(app.options.debug_logging, false)
+  assert.equal(app.schema.debug_logging, 'bool')
   assert.equal(app.ingress_port, 8099)
   assert.ok(app.panel_admin && app.homeassistant_api && app.ingress && !app.image)
   assert.deepEqual(app.arch, ['amd64', 'aarch64'])

@@ -4,6 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fixture } from './fixture.mjs'
 import { hash } from '../dist/store.js'
+import { createLogger } from '../dist/log.js'
 async function connect(url, origin, headers = {}) {
   const ws = new WebSocket(url.replace('http', 'ws') + '/ws', { origin, headers })
   const queue = [],
@@ -19,6 +20,22 @@ async function connect(url, origin, headers = {}) {
     read: () => (queue.length ? queue.shift() : new Promise((resolve) => waiting.push(resolve)))
   }
 }
+test('debug mode reports app activity without logging viewer payloads', async (t) => {
+  const lines = []
+  createLogger(false, (line) => lines.push(line)).debug('Disabled')
+  assert.deepEqual(lines, [])
+  const f = await fixture({ log: createLogger(true, (line) => lines.push(line)) })
+  t.after(f.close)
+  assert.ok(lines.some((line) => line.includes('[INFO] Home Assistant connected')))
+  assert.ok(lines.some((line) => line.includes('[DEBUG] State synchronized')))
+  const { ws, read } = await connect(f.viewer + '/d/living-room', f.viewer)
+  await read()
+  ws.send(JSON.stringify({ type: 'action', secret: 'private-test-marker' }))
+  assert.equal((await read()).ok, false)
+  assert.ok(lines.some((line) => line.includes('[DEBUG] Viewer connected')))
+  assert.ok(lines.some((line) => line.includes('[DEBUG] Viewer action rejected')))
+  assert.ok(!lines.join('\n').includes('private-test-marker'))
+})
 test(
   'listener isolation, upgrade policy, command relay, redaction, revocation',
   { timeout: 8000 },

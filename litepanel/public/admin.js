@@ -128,11 +128,11 @@ function undo(from, to) {
 }
 $('undo').onclick = () => undo(historyBack, historyNext)
 $('redo').onclick = () => undo(historyNext, historyBack)
-function blank() {
+function blank(name = 'My home', id = 'my-home') {
   return {
     version: 1,
-    name: 'My home',
-    id: 'my-home',
+    name,
+    id,
     theme: 'ha-dark',
     style: {},
     lite: true,
@@ -159,6 +159,60 @@ function openDoc(row, doc) {
 function leave() {
   return !dirty || confirm('Discard unsaved changes?')
 }
+function uniqueSlug(base) {
+  let candidate = base
+  for (let n = 2; rows.some((row) => row.doc.id === candidate); n++) {
+    const suffix = '-' + n
+    candidate = base.slice(0, 63 - suffix.length) + suffix
+  }
+  return candidate
+}
+function newDashboard() {
+  if (!leave()) return
+  const p = modal('Create dashboard')
+  const form = el(p, 'form')
+  const name = field(form, 'Name', 'My home', () => {}, 'text', { required: true, maxLength: 100 })
+  const slug = field(form, 'URL slug', uniqueSlug('my-home'), () => {}, 'text', {
+    required: true,
+    maxLength: 63,
+    pattern: '[a-z0-9][a-z0-9\\-]*'
+  })
+  let customSlug = false
+  name.oninput = () => {
+    name.setCustomValidity('')
+    if (customSlug) return
+    const base = name.value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+    const safe = !base || ['constructor', 'prototype'].includes(base) ? 'dashboard' : base
+    slug.value = uniqueSlug(safe.slice(0, 63))
+    slug.setCustomValidity('')
+  }
+  slug.oninput = () => {
+    customSlug = true
+    slug.setCustomValidity('')
+  }
+  hint(form, 'The viewer uses /d/ followed by this slug. Save the dashboard when it is ready.')
+  const submit = el(form, 'button', 'Create dashboard', 'block primary')
+  submit.type = 'submit'
+  form.onsubmit = (event) => {
+    event.preventDefault()
+    if (!name.value.trim()) {
+      name.setCustomValidity('Enter a dashboard name.')
+      return name.reportValidity()
+    }
+    if (
+      ['constructor', 'prototype'].includes(slug.value) ||
+      uniqueSlug(slug.value) !== slug.value
+    ) {
+      slug.setCustomValidity('Choose an available URL slug.')
+      return slug.reportValidity()
+    }
+    openDoc(null, blank(name.value.trim(), slug.value))
+  }
+  name.select()
+}
 $('manage').onclick = () => {
   const p = modal('Dashboards')
   for (const row of rows) {
@@ -171,15 +225,15 @@ $('manage').onclick = () => {
       },
       ''
     )
-    el(r, 'small', row.doc.enabled ? 'Enabled' : 'Disabled')
+    el(r, 'small', '/d/' + row.doc.id + ' · ' + (row.doc.enabled ? 'Enabled' : 'Disabled'))
     btn(
       r,
       'Duplicate',
       () => {
         if (!leave()) return
         const x = clone(row.doc)
-        x.name += ' copy'
-        x.id += '-copy'
+        x.name = x.name.slice(0, 95) + ' copy'
+        x.id = uniqueSlug(x.id.slice(0, 58) + '-copy')
         x.enabled = false
         x.access.devices = {}
         openDoc(null, x)
@@ -199,14 +253,7 @@ $('manage').onclick = () => {
       'danger'
     )
   }
-  btn(
-    p,
-    '＋ Create dashboard',
-    () => {
-      if (leave()) openDoc(null, blank())
-    },
-    'block primary'
-  )
+  btn(p, '＋ Create dashboard', newDashboard, 'block primary')
   const file = field(
     p,
     'Import dashboard YAML',
@@ -522,6 +569,7 @@ document.addEventListener('pointermove', (e) => {
     c.y = clamp(a.c.y + my, 0, g.rows - c.h)
   }
   Lite.place(a.frame, c, g)
+  display.refit(a.i)
 })
 document.addEventListener('pointerup', (e) => {
   const a = drag

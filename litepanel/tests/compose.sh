@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 export COMPOSE_PROJECT_NAME="litepanel-check-$$"
-export VIEWER_ENABLED=0 HA_TOKEN='' HA_URL=ws://mock:8123/api/websocket
+export VIEWER_ENABLED=0 DEBUG_LOGGING=1 HA_TOKEN='' HA_URL=ws://mock:8123/api/websocket
 trap 'docker compose down --volumes --remove-orphans' EXIT
 docker compose up --build -d
 docker compose exec -T panel node --input-type=module <<'JS'
@@ -26,3 +26,7 @@ for(let i=0;i<30;i++){
 await assert.rejects(fetch('http://127.0.0.1:8080/d/test'))
 console.log('Packaged editor connected to mock. Viewer disabled by default.')
 JS
+case "$(docker compose logs --no-color panel)" in
+  *'[DEBUG] State synchronized'*) echo 'Debug logging reached the container log.' ;;
+  *) echo 'Expected debug output in the container log.' >&2; exit 1 ;;
+esac

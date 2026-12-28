@@ -5,6 +5,13 @@ import { fixture } from './fixture.mjs'
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const browser = await chromium.launch(existsSync(chrome) ? { executablePath: chrome } : {})
 const f = await fixture()
+const livingRoom = f.app.store.rows.get('living-room')
+const twoPages = structuredClone(livingRoom.doc)
+twoPages.pages.push({
+  name: 'Details',
+  cards: [{ type: 'text', x: 0, y: 0, w: 2, h: 1, text: 'Second dashboard page' }]
+})
+f.app.store.save(twoPages, livingRoom.doc.id, livingRoom.rev)
 try {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },
@@ -81,6 +88,54 @@ try {
   await reconnected
   assert.ok(await view.evaluate(() => window.reconnectMarker))
   await view.locator('#connection.online').waitFor()
+  const touch = await context.newCDPSession(view)
+  async function swipe(x, y, dx, dy) {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    for (const fraction of [0.3, 0.6, 1])
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x + dx * fraction, y: y + dy * fraction }]
+      })
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  await view.getByRole('button', { name: 'Hide header' }).tap()
+  await view.locator('#bar').waitFor({ state: 'hidden' })
+  assert.equal((await view.locator('#panel').boundingBox()).height, 800)
+  await swipe(360, 90, -210, 0)
+  await view.getByText('Second dashboard page').waitFor()
+  await swipe(140, 90, 210, 0)
+  await pendant.waitFor()
+  await swipe(140, 90, 0, 150)
+  await view.locator('#bar').waitFor()
+  assert.equal((await view.locator('#panel').boundingBox()).height, 742)
+  await view.getByRole('button', { name: 'Hide header' }).click()
+  await view.getByRole('button', { name: 'Show header' }).click()
+  await view.locator('#bar').waitFor()
+  await view.setViewportSize({ width: 480, height: 330 })
+  await view.waitForFunction(() => {
+    const tile = [...document.querySelectorAll('.lp-card')].find((card) =>
+      card.textContent.includes('Hall thermostat')
+    )
+    return tile?.style.transform.startsWith('scale')
+  })
+  assert.ok(
+    await view.locator('.lp-fit > section').evaluateAll((tiles) =>
+      tiles.every((tile) => {
+        const bounds = tile.parentElement.getBoundingClientRect()
+        return (
+          getComputedStyle(tile).overflowY !== 'auto' &&
+          [...tile.children].every((child) => {
+            const content = child.getBoundingClientRect()
+            return (
+              !content.height ||
+              (content.bottom <= bounds.bottom + 2 && content.right <= bounds.right + 2)
+            )
+          })
+        )
+      })
+    )
+  )
+  await view.setViewportSize({ width: 1280, height: 800 })
   await editor.click('#preview')
   await editor.locator('#content .lp-card').first().waitFor()
   await editor.click('#close')
@@ -89,6 +144,7 @@ try {
   await editor.click('#close')
   await editor.click('#manage')
   await editor.getByText('＋ Create dashboard').click()
+  await editor.getByRole('button', { name: 'Create dashboard', exact: true }).click()
   await editor.locator('#search').fill('light.pendant')
   await editor
     .locator('#results .entry')
@@ -107,6 +163,21 @@ try {
   assert.deepEqual(f.app.store.rows.get('my-home').doc.entities['light.pendant'].actions, [
     'turn_on'
   ])
+  await editor.click('#manage')
+  await editor.getByText('＋ Create dashboard').click()
+  assert.equal(await editor.getByLabel('URL slug').inputValue(), 'my-home-2')
+  await editor.getByLabel('Name', { exact: true }).fill('Kitchen')
+  assert.equal(await editor.getByLabel('URL slug').inputValue(), 'kitchen')
+  await editor.getByRole('button', { name: 'Create dashboard', exact: true }).click()
+  await editor.click('#save')
+  await editor.getByText('Save dashboard', { exact: true }).click()
+  await editor.getByText('Dashboard saved').waitFor()
+  await editor.reload()
+  await editor.locator('#health.live').waitFor()
+  await editor.click('#manage')
+  await editor.getByRole('button', { name: 'Kitchen', exact: true }).click()
+  await editor.locator('#title').getByText('Kitchen', { exact: true }).waitFor()
+  assert.equal(f.app.store.rows.size, 4)
   // Exercise every card builder without exposing admin data to the viewer.
   const count = await editor.evaluate(() => {
     const base = document.createElement('div')
